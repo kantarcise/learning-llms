@@ -152,6 +152,54 @@ Naive self-attention computes `Q @ Kᵀ`, writes the full `[B, n_heads, T, T]` s
 
 Even though all frozen base weights stay in GPU memory, LoRA cuts training VRAM sharply because FP32 AdamW stores **16 bytes per trainable parameter** across four buckets: weights (`4 B`), gradients (`4 B`), first moment `m` (`4 B`), and second moment `v` (`4 B`). Freezing the base weights eliminates the last three buckets (`12 B/param`) for ~98% of the model.
 
+## Latency vs. throughput
+
+Think of a coffee shop:
+
+- **Latency** is how long one customer waits from walking in the door until their drink is in hand. In LLM serving, we split this into **TTFT** (*time to first token*: wait until the first piece of text streams back), **TPOT** (*time per output token*: spacing between subsequent tokens), and **total request time**.
+- **Throughput** is how many customers the shop serves in a day—in LLM serving, aggregate **requests per second** or **output tokens per second** across all concurrent callers.
+
+In our RTX 3090 vLLM baseline, **continuous batching** raised output **throughput** sharply while keeping per-user **decode TPOT** nearly flat (`21.4 → 22.9 ms` across `c=1 → 16` in Sweep A, and `21.1 → 22.5 ms` in Test D), because one `14.25 GiB` BF16 weight read is amortized across the batch. **Prefill TTFT**, however, still rises when concurrent prompts contend for compute (`38.5 → 106.5 ms` p95 in Sweep A; `340.0 → 1,021.8 ms` p95 in Test D).
+
+## Layers vs. heads, KV cache, and Grouped-Query Attention (GQA)
+
+A Transformer mixes **sequential** depth with **parallel** width:
+
+- **Layers are sequential (vertical):** Layer 2 waits for Layer 1's output, Layer 3 waits for Layer 2, and so on (24 layers in GPT-2 Medium; 28 layers in Qwen2.5-7B-Instruct).
+- **Heads are parallel lanes inside each layer (horizontal):** Inside each attention block, the layer projects each token into `Q`, `K`, and `V`, splits those projected vectors into parallel heads (e.g., `16 × 64 = 1,024` in GPT-2 Medium), runs attention on each head in parallel, concatenates the head outputs, and applies an output projection before the residual addition and MLP.
+
+During autoregressive decoding, only the newly fed token asks a question (`Q`): for example, after tokens `1..4` have been processed and token 5 has been generated, feeding token 5 back in to predict **token 6** projects `(Q₅, K₅, V₅)`, appends `(K₅, V₅)` to the **KV cache** so `Q₅` attends to `K₁..₅` and `V₁..₅` (all `positions <= 5`), and then discards `Q₅` while keeping `(K₅, V₅)`. Because every layer has its own learned `W_key` and `W_value` projections, each cached token stores a `(K, V)` pair at every layer.
+
+In classic **Multi-Head Attention (MHA)** (such as GPT-2), `Q`, `K`, and `V` all have the same number of heads. **Grouped-Query Attention (GQA)** keeps all query heads while projecting `K` and `V` to fewer heads shared across groups—in `Qwen/Qwen2.5-7B-Instruct`, `Q` projects to width `3,584` (**28 query heads × 128**) while `K` and `V` project to width `512` (**4 KV heads × 128**, 7 query heads per KV group), shrinking the KV cache by **7×**:
+
+```text
+Bytes / token = 2 (K, V) × 28 layers × 4 KV heads × 128 head_dim × 2 B (BF16)
+              = 57,344 bytes = 56 KiB / token
+```
+
+In our RTX 3090 vLLM baseline (reported as `4.48 GiB` in vLLM logs; `5,241` 16-token blocks × `896 KiB` = `4.478 GiB`), `56 KiB/token` fits **83,856 tokens**. With 28 KV heads instead of 4 (`392 KiB/token`, 7× larger), the same pool would hold only `~11,980` tokens (`748` 16-token blocks = `11,968` usable tokens).
+
+## PagedAttention and Automatic Prefix Caching
+
+Contiguous KV-cache allocators suffer from two classic OS memory problems depending on how they size each reservation:
+
+- **Internal fragmentation (fixed max-length slabs):** reserving one contiguous `max_model_len` slab up front per user (`8,192 × 56 KiB = 448 MiB` on Qwen2.5-7B) wastes **99.5%** of the slab (`8,152` unused slots) for a 40-token total sequence until the request finishes—capping a `4.48 GiB` pool at 10 concurrent users.
+- **External fragmentation (variable-sized contiguous buffers):** reserving a contiguous buffer tailored to each request's length leaves mixed-size non-adjacent holes in VRAM as requests finish, so a new request can fail to fit even when total free memory is sufficient.
+
+**PagedAttention** (used by vLLM) borrows virtual-memory paging from operating systems: it slices the KV-cache pool into fixed-size **physical blocks (pages)** (16 tokens per block under vLLM V1's default CUDA FlashAttention backend, `16 × 56 KiB = 896 KiB/block`) and gives each request a **page table** mapping logical token blocks to non-contiguous physical blocks allocated on demand. At most 15 tokens are wasted on a request's final partial block, and freed pages return directly to the global pool with zero external fragmentation.
+
+Because causal attention only looks backward, prefix KV states are mathematically independent of later tokens. With page tables already in place, **Automatic Prefix Caching** matches **chained token-ID block hashes** at **complete 16-token block boundaries** and points new requests' page tables at the existing read-only physical blocks instead of recomputing or duplicating them. Any trailing tokens beyond the last complete shared block—plus the unique suffix and generated output—occupy private trailing blocks (illustrative example):
+
+```text
+Physical KV pages in VRAM:
+  Pages #0..#261  →  KV cache of [shared 4,192-token document prefix]  (computed once)
+  Pages #262..    →  private trailing blocks for "Summarize section 1." + output
+  Pages #263..    →  private trailing blocks for "What is the budget?" + output
+
+Request 1 page table:  [ #0, #1, ..., #261, #262, ... ]
+Request 2 page table:  [ #0, #1, ..., #261, #263, ... ]  ← reuses #0..#261; prefills only the tail
+```
+
 ## Interval notation
 
 `[0,V)` means **0 is included, V is excluded**. For integer IDs and V=25, valid values are 0 through 24. `positions <= t` means positions up to and including t.
@@ -166,3 +214,5 @@ Even though all frozen base weights stay in GPU memory, LoRA cuts training VRAM 
 - [NVIDIA TensorRT accuracy considerations (FP32, TF32, FP16, BF16)](https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/accuracy-considerations.html)
 - [FlashAttention paper (Dao et al., 2022)](https://arxiv.org/abs/2205.14135)
 - [LoRA paper (Hu et al., 2021)](https://arxiv.org/abs/2106.09685)
+- [Grouped-Query Attention paper (Ainslie et al., 2023)](https://arxiv.org/abs/2305.13245)
+- [vLLM / PagedAttention paper (Kwon et al., 2023)](https://arxiv.org/abs/2309.06180)
