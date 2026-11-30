@@ -16,7 +16,7 @@ Before benchmarking, we audited the Linux host ([Issue #56](https://github.com/k
 | KV cache pool | **4.48 GiB → 83,856 tokens** at default `max_num_batched_tokens=2048` (`4.27 GiB → 79,984 tokens` at `8192`) |
 | Endpoint | `http://192.168.1.15:8000` (`/v1/chat/completions`, `/v1/models`, `/metrics`) |
 
-`Qwen2.5-7B-Instruct` uses Grouped Query Attention (4 KV heads instead of 28 query heads), so each cached token occupies only **~56 KiB** in BF16—allowing 83,856 tokens (`10.24×` concurrency at the 8,192-token context cap) inside 4.48 GiB of remaining VRAM.
+`Qwen2.5-7B-Instruct` uses [Grouped-Query Attention](glossary.md#layers-vs-heads-kv-cache-and-grouped-query-attention-gqa) (4 KV heads shared across 28 query heads, 28 layers, `head_dim=128`), so each cached token occupies `2 × 28 × 4 × 128 × 2 B = 57,344 bytes` (**56 KiB**) in BF16—allowing 83,856 tokens (`5,241` 16-token [PagedAttention](glossary.md#pagedattention-and-automatic-prefix-caching) blocks, or `10.24×` concurrency at the 8,192-token context cap) inside 4.48 GiB of remaining VRAM.
 
 **Launch command** ([serve-3090.sh](https://github.com/kantarcise/learning-llms/blob/main/experiments/serving/serve-3090.sh)):
 
@@ -73,7 +73,7 @@ Removing the three-chunk split shaved **45.0 ms (-7.6%)** off server prefill (`5
 | **Test C** | `c=1`, 6 reqs, shared ~4.2k document + unique tail question | 4,227 | 38.5 | **51.0** / 792.5 | 21.5 | **82.7%** | Fail (cold req 1) |
 | **Test D** | `c=4`, 12 reqs, ~1.7k prompts | 1,695 | **146.9** | 478.4 / 1021.8 | 22.5 | 50.0%* | Fail |
 
-- **Test C per-request TTFT (ms):** `[1023.5, 44.5, 49.2, 99.6, 45.5, 52.8]`. Once Request 1 populated the shared document's KV blocks, Requests 2–6 dropped by more than **10×** (`44.5–99.6 ms`), turning a 660 ms 4k-token prefill into a ~50 ms cache lookup.
+- **Test C per-request TTFT (ms):** `[1023.5, 44.5, 49.2, 99.6, 45.5, 52.8]`. Once Request 1 populated the shared document's physical KV blocks, Requests 2–6 reused those blocks via [PagedAttention page tables](glossary.md#pagedattention-and-automatic-prefix-caching) and dropped by more than **10×** (`44.5–99.6 ms`), turning a 660 ms 4k-token prefill into a ~50 ms cache lookup.
 - **Test D:** Four simultaneous ~1.7k-token prompts (~6,780 prefill tokens batched inside `max_num_batched_tokens=8192`) stacked prefill compute to `1,021.8 ms` p95 TTFT while boosting output throughput 3.4× to `146.9 tok/s`. *Note:* `prefix_cache_hit_pct = 50.0%` occurred because requests 0–5 reused prompt strings still cached from Sweep B ten minutes earlier, while requests 6–11 were cold prefills.
 
 ## Keep-or-upgrade decision (Issue #65)
