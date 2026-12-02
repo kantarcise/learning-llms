@@ -4,7 +4,7 @@ My notes, explanations, and experiments while reading Sebastian Raschka's [*Buil
 
 ## Why?
 
-I learn by reading with full attention, writing things down, and unpacking ideas until I can explain them clearly. My longer-term goal is to connect model internals to serving LLMs in real products—spanning data and datasets, pretraining, post-training and fine-tuning, evaluation, and inference engineering.
+I learn by reading with full attention, writing things down, and unpacking ideas until I can explain them clearly. My longer-term goal is to connect model internals to serving LLMs in real products: data and datasets, pretraining, post-training and fine-tuning, evaluation, and inference engineering.
 
 ## The structure
 

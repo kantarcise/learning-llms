@@ -1,36 +1,23 @@
 # Chapter 1 — Understanding Large Language Models
 
-Status: Chapter 1 reading completed, October 16, 2026. Notes cover sections 1.1–1.7 and the closing discussion. This records reading progress, not completion of unrecorded exercises.
+Notes on Chapter 1 of Sebastian Raschka's *Build a Large Language Model (From Scratch)*, covering sections 1.1 through 1.7 alongside our companion diagrams and experiments. See the [author's official companion repository](https://github.com/rasbt/LLMs-from-scratch).
 
-The numbered headings follow the book so I can move between the reading and this companion. Smaller headings within each section organize our explanations and tangents; they are not additional book subsections.
-
-These notes paraphrase ideas from Chapter 1 of Sebastian Raschka's *Build a Large Language Model (From Scratch)*, with our discussion and preparation experiments alongside them. They are not a transcript of the book. Original companion illustrations and the author's roadmap figure are identified in their captions. See the [author's official companion repository](https://github.com/rasbt/LLMs-from-scratch).
-
-Section names and numbering follow [Manning’s published contents](https://www.manning.com/preview/build-a-large-language-model-from-scratch/chapter-3). Numbered headings are book sections; unnumbered headings contain our companion notes. Unwritten sections are placeholders, not completed reading.
-
-## Before the chapter: the Python foundation 📘
-
-In “About this book,” the emphasis on a strong Python foundation made me feel good about the time I invested in [*Fluent Python*](https://www.amazon.com/dp/1492056359) and [*Data Structures and Algorithms in Python*](https://www.amazon.com/dp/1118290275). I have already taken steps toward that prerequisite. The new challenge is connecting familiar programming ideas to tensors, model architecture, and training.
+!!! note "Before the chapter: the Python foundation"
+    The book assumes comfort with Python before connecting it to tensors, model architecture, and training. If you want a refresher alongside this companion, [*Fluent Python*](https://www.amazon.com/dp/1492056359) and [*Data Structures and Algorithms in Python*](https://www.amazon.com/dp/1118290275) are great foundations.
 
 ## 1.1 What is an LLM?
 
+A **large language model (LLM)** is a deep neural network (typically built on the Transformer architecture) trained on massive collections of text. The GPT-style models in this book learn by predicting the next token, which gives them broad language capabilities across many tasks. *Large* refers to both parameter count (millions to hundreds of billions of learned weights) and training corpus scale.
+
 ### What do we mean by “understanding”?
 
-One of the first distinctions that stood out to me is how the book uses the word **understand**. In this context, it describes a model processing and generating language in coherent, relevant ways. That is a description of behavior; it is not, by itself, evidence of human-like consciousness or comprehension.
-
-Consciousness is a tricky subject, and I am not sure how this discussion will develop in the future. For these notes, I want to keep the practical meaning separate from the philosophical question. We can examine what a model does, how it is trained, and where it fails without treating fluent language as an answer to whether it has subjective experience.
-
-This distinction is useful after our preparation experiments. Our Cosmopedia model started producing recognizable phrases, but also repeated them. We observed learned language patterns; that observation alone does not settle what kind of “understanding” the model has.
+In this book, **understand** describes observable behavior: processing and generating coherent, relevant text, not human-like consciousness or subjective experience. Keeping that distinction clear helps when inspecting real outputs. In our Cosmopedia experiment, a small model quickly learned recognizable phrases while still looping on them, showing learned statistical patterns without human comprehension.
 
 ### From specialized NLP tasks to broader language capabilities
 
-The contrast with earlier natural language processing (NLP) applications stood out to me. Many systems were designed and trained for particular tasks: sentiment analysis, translation, classification, and so on. LLMs can support a broader range of language tasks through the same underlying model, often guided by a prompt or additional training.
+Earlier natural language processing (NLP) systems were often designed and trained for one narrow task at a time: sentiment analysis, translation, or classification. LLMs shift that breadth by supporting many language tasks through one underlying model, guided by a prompt or additional fine-tuning. NLP remains the broader field concerned with computational work on human language; LLMs are one family of approaches within it.
 
-This is a shift in breadth, not a claim that all earlier NLP was limited to one task or that an LLM performs every task reliably. NLP is still the field concerned with computational work on human language; LLMs are one family of approaches within it.
-
-### Where do these fields fit? 🧩
-
-The basic nesting is **artificial intelligence → machine learning → deep learning**. AI is the broad field of systems performing tasks associated with intelligence; it does not require a claim of human-like consciousness. Machine learning learns patterns from data, although people still write the training code and choose the objectives. Deep learning uses neural networks with multiple layers of learned computation.
+To place LLMs alongside earlier NLP and other neural networks, look at how the fields nest: **artificial intelligence → machine learning → deep learning**. AI covers systems performing tasks associated with intelligence. Machine learning learns patterns from data, while deep learning uses multi-layer neural networks.
 
 <figure markdown="1">
 
@@ -39,9 +26,7 @@ The basic nesting is **artificial intelligence → machine learning → deep lea
 <figcaption markdown="span">Original companion diagram based on the relationships discussed in the opening reading. It focuses on modern deep-learning examples rather than reproducing the book's figure.</figcaption>
 </figure>
 
-**Generative AI describes producing content; it is not another name for LLMs.** A GPT-like language model produces text, while other generative models produce images or audio. The diagram places the generative LLMs we study inside that broader group. It also leaves room for non-generative deep learning, such as the CNN classifiers I know from earlier work.
-
-The picture is intentionally scoped: generative methods also exist outside deep learning, and language models can be used for classification or representations rather than text generation. The labels describe related fields, model families, and uses; they are not all interchangeable levels of one universal taxonomy.
+**Generative AI describes producing content; it is not a synonym for LLMs.** A GPT-like model generates text, while other generative models produce images or audio, and non-generative deep learning includes models like CNN classifiers. These labels describe related fields, model families, and uses rather than a single rigid taxonomy.
 
 ### Why does next-token prediction teach useful patterns?
 
@@ -69,13 +54,19 @@ The book focuses on transformer-based language models. We should read that as th
 
 ## 1.2 Applications of LLMs
 
-The application that stood out in this section is chatbots: using an LLM to generate responses in a conversation. This is a brief reading note, not an exhaustive list of the section's applications.
+A pretrained base model learns text completion; after instruction fine-tuning and post-training (as in [Chapter 7](07-finetuning-to-follow-instructions.md), where the base checkpoint continued the chef prompt while the instruction-tuned model actually performed the rewrite), the same underlying architecture follows varied prompts across very different products:
+
+- **Conversational assistants and chatbots:** answering questions, brainstorming, tutoring, and multi-turn customer support.
+- **Coding and technical workflows:** generating, explaining, reviewing, and refactoring code, or translating natural language into SQL and shell commands.
+- **Reading, writing, and transformation:** summarizing long documents, extracting structured fields from messy text, rewriting tone, and translating between languages.
+- **Search and retrieval-augmented Q&A:** grounding answers in private docs, codebases, or knowledge bases rather than relying on weights alone.
+- **Tool-using agents:** calling calculators, APIs, databases, or shell tools in a loop to carry out multi-step tasks.
 
 ## 1.3 Stages of building and using LLMs
 
 ### Why use a specialized or locally deployed model?
 
-The argument I take from this section is that a model adapted to a particular task can sometimes outperform a general-purpose model on that task. It does not have to be better at everything to be useful. The comparison needs to be measured on the actual task; specialization alone does not guarantee an improvement.
+A large general-purpose hosted model is not always the best fit. A smaller model adapted to a particular task can sometimes outperform a general-purpose model on that task: it does not have to be better at everything to be useful. The comparison still needs to be measured on the actual task, since specialization alone does not guarantee an improvement.
 
 Local deployment also connects to something familiar from software engineering: if a problem can be solved on the device, we can avoid a network round trip to a remote service. That can reduce latency and remote-service costs, and is part of the appeal of edge computing.
 
