@@ -200,6 +200,37 @@ Request 1 page table:  [ #0, #1, ..., #261, #262, ... ]
 Request 2 page table:  [ #0, #1, ..., #261, #263, ... ]  ← reuses #0..#261; prefills only the tail
 ```
 
+## Prefill vs. decode (and the hardware roofline)
+
+Every LLM request runs in two distinct phases, giving `Total time ≈ TTFT + (output_tokens - 1) × TPOT` (for `output_tokens >= 1`; if `output_tokens == 1`, there are zero decode steps):
+
+- **Prefill (drives TTFT):** processes the uncached prompt tokens in parallel to populate the KV cache and emit the **first** output token.
+- **Decode (drives TPOT):** generates output tokens `2..N` one token at a time in an autoregressive loop, streaming the model weights, reading the KV cache, and appending each new token's `(K, V)` on every step.
+
+Think of a **freight truck** (GPU VRAM memory bandwidth, `936 GB/s` theoretical peak on an RTX 3090) delivering weights to a **factory** (dense BF16 Tensor Core compute, `71 TFLOPS` peak with FP32 accumulate on an RTX 3090):
+
+- **Decode at `c=1` is memory-bandwidth-bound ("waiting on the truck"):** emitting 1 token requires streaming all `14.25 GiB` (`~15.3 GB`) of Qwen2.5-7B BF16 weights from VRAM (`15.3 GB ÷ 936 GB/s ≈ 16.3 ms` weight-read lower bound at peak bandwidth, before KV-cache traffic, activations, kernel/scheduler overhead, and LAN SSE overhead—compared to our client-measured `21.4 ms` p50 TPOT), while the math for a single token leaves Tensor Cores mostly idle. Under **continuous batching** (`c=16` in Sweep A), vLLM amortizes that single weight read across up to 16 concurrent decoding requests—scaling aggregate output throughput **13.6×** (`46.4 → 630.6 tok/s`) while per-user p50 TPOT rose only **7%** (`21.4 → 22.9 ms`).
+- **Long prefill is compute-bound ("waiting on the factory"):** reading the weights still takes `~16.3 ms`, but crunching thousands of prompt tokens at once saturates dense BF16 Tensor Core compute. On our RTX 3090, a truly cold `4,227`-token prompt (Test C Request 1, using a fresh prefix) took **`1,023.5 ms` TTFT** (~62 TFLOPS sustained near the 71 TFLOPS dense ceiling), while Sweep B's `4,203`-token run (`543.7 ms` server prefill, `queue_mean = 0.1 ms`, `0` preemptions) partially reused `~1,664` prefix-cached tokens from the preceding `w=1000` step—prefilling `~2,539` uncached tokens at ~66 TFLOPS.
+
+## Data parallelism (DP) vs. tensor parallelism (TP)
+
+- **Data parallelism (`DP=2`):** runs two independent full copies of the model (one per GPU) behind a load balancer. It scales aggregate **throughput** up to `2×` under concurrent load (subject to load balance and cache locality), but does **not** lower single-request latency when there is no queue (`queue_mean = 0.1 ms`).
+- **Tensor parallelism (`TP=2`):** splits a single model's layers (attention heads and MLP weights) across two GPUs so both chips crunch the **same** request in parallel and **pool both GPUs' VRAM for one model instance** (provided the model's KV heads divide cleanly, e.g., `4` KV heads → `2`/GPU). `TP=2` can lower both single-request prefill latency and decode weight-read latency, minus inter-GPU synchronization overhead (two AllReduces per layer—56 per step across 28 layers—which adds substantial latency over consumer PCIe without NVLink).
+
+## Scheduler step, chunked prefill, and production prefix caching
+
+In vLLM V1, one **scheduler step** is a single GPU forward pass that can pack **both** active decode tokens (`1` per decoding sequence without speculative decoding) and new prefill tokens together when both are present, capped by **`--max-num-batched-tokens`**. Raising that cap from `2048` (default) to `8192` on our RTX 3090 exposed three direct tradeoffs:
+
+1. **Long prefill avoided chunking (`-45.0 ms`, `588.7 → 543.7 ms` in Sweep B):** at `2048`, chunked prefill splits a *cold* `4,203`-token prompt into three passes (`2048 + 2048 + 107`)—and in our Sweep B run (where `~1,664` tokens were prefix-cached from `w=1000`), split the `~2,539`-token uncached tail across two passes (`2048 + ~491`); at `8192`, the uncached tokens ran in a single unchunked pass.
+2. **KV-cache capacity shrank by `~212 MiB` (`83,856 → 79,984` tokens, `4.48 → 4.27 GiB`):** at startup, vLLM profiles a worst-case forward pass of `max_num_batched_tokens` tokens to reserve peak temporary activation workspace, leaving `3,872` fewer tokens (`242` 16-token blocks) for KV cache.
+3. **Concurrent long prefills stacked to `1,021.8 ms` p95 TTFT (Test D):** under `8192`, concurrent `~1,695`-token prompts (`requests 6..11` cold, `0..5` warm from Sweep B) stacked prefill compute up to `1,021.8 ms` p95 TTFT. Keeping the default at `2048` protects interactive decode TPOT and short prompts by letting decode steps interleave between shorter prefill chunks.
+
+In production serving, **Automatic Prefix Caching** pays off even across thousands of distinct users because static **system prompts and tool schemas** sit at the start of every session, and stateless **multi-turn chats** and **multi-step tool-calling loops** resend the prior conversation verbatim with only the latest turn or tool output appended at the end. Three practical engineering rules follow:
+
+- **Prompt ordering:** place static instructions, tools, and shared documents **first**, and dynamic user inputs **last**.
+- **Benchmark salting:** the opposite of seeding—prepend a unique ID that varies **per run and per sweep step** when measuring *cold* latency so back-to-back runs (or sequential prompt-length steps, as in Sweep B and Test D) cannot accidentally reuse leftover KV blocks.
+- **Routing and offloading:** across multiple replicas (`DP=N`), **prefix-aware / session-sticky routing** directs follow-up turns to the replica holding warm KV pages; when GPU **VRAM/HBM** fills up, modern engines can offload idle KV pages to host **CPU DRAM** (for Qwen2.5-7B, a 4,200-token KV cache is `~230 MiB`—fast enough to DMA back over PCIe in tens of milliseconds on typical servers, though exact PCIe reload latency is unmeasured on our host, compared to a `~1,023.5 ms` cold prefill).
+
 ## Interval notation
 
 `[0,V)` means **0 is included, V is excluded**. For integer IDs and V=25, valid values are 0 through 24. `positions <= t` means positions up to and including t.
