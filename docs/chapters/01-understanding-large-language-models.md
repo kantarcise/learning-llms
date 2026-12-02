@@ -7,7 +7,7 @@ Notes on Chapter 1 of Sebastian Raschka's *Build a Large Language Model (From Sc
 
 ## 1.1 What is an LLM?
 
-A **large language model (LLM)** is a deep neural network (typically built on the Transformer architecture) trained on massive collections of text to predict the next token. That single training objective produces a general-purpose model capable of processing, summarizing, translating, and generating coherent language across many tasks. *Large* refers to both parameter count (millions to hundreds of billions of learned weights) and training corpus scale.
+A **large language model (LLM)** is a deep neural network (typically built on the Transformer architecture) trained on massive collections of text. The GPT-style models in this book learn by predicting the next token, which gives them broad language capabilities across many tasks. *Large* refers to both parameter count (millions to hundreds of billions of learned weights) and training corpus scale.
 
 ### What do we mean by “understanding”?
 
@@ -54,7 +54,7 @@ The book focuses on transformer-based language models. We should read that as th
 
 ## 1.2 Applications of LLMs
 
-Because a single pretrained LLM can follow varied text prompts, the same underlying architecture shows up across very different products:
+A pretrained base model learns text completion; after instruction fine-tuning and post-training (as in [Chapter 7](07-finetuning-to-follow-instructions.md), where the base checkpoint continued the chef prompt while the instruction-tuned model actually performed the rewrite), the same underlying architecture follows varied prompts across very different products:
 
 - **Conversational assistants and chatbots:** answering questions, brainstorming, tutoring, and multi-turn customer support.
 - **Coding and technical workflows:** generating, explaining, reviewing, and refactoring code, or translating natural language into SQL and shell commands.
