@@ -200,6 +200,37 @@ Request 1 page table:  [ #0, #1, ..., #261, #262, ... ]
 Request 2 page table:  [ #0, #1, ..., #261, #263, ... ]  ← reuses #0..#261; prefills only the tail
 ```
 
+## Prefill vs. decode (and the hardware roofline)
+
+Every LLM request runs in two distinct phases, giving `Total time ≈ TTFT + (output_tokens - 1) × TPOT` (for `output_tokens >= 1`):
+
+- **Prefill (drives TTFT):** processes the entire input prompt in parallel to populate the KV cache and emit the **first** output token.
+- **Decode (drives TPOT):** generates output tokens `2..N` one token at a time in an autoregressive loop, reading the KV cache on each step.
+
+Think of a **freight truck** (GPU VRAM memory bandwidth, `936 GB/s` peak on an RTX 3090) delivering weights to a **factory** (BF16 Tensor Core compute):
+
+- **Decode at `c=1` is memory-bandwidth-bound ("waiting on the truck"):** emitting 1 token requires streaming all `14.25 GiB` (`~15.3 GB`) of Qwen2.5-7B BF16 weights from VRAM (`15.3 GB ÷ 936 GB/s ≈ 16.3 ms` theoretical lower bound, vs. our measured `21.4 ms` p50 TPOT), while the math for a single token leaves Tensor Cores mostly idle. Under **continuous batching** (`c=16` in Sweep A), vLLM amortizes that single weight read across 16 concurrent decode tokens—scaling aggregate output throughput **13.6×** (`46.4 → 630.6 tok/s`) while per-user p50 TPOT rose only **7%** (`21.4 → 22.9 ms`).
+- **Long prefill is compute-bound ("waiting on the factory"):** reading the weights still takes `~16.3 ms`, but crunching `4,203` prompt tokens at once saturates BF16 Tensor Core compute, hitting **`543.7 ms`** server prefill (`queue_mean = 0.1 ms`, `0` preemptions) in our tuned Sweep B run.
+
+## Data parallelism (DP) vs. tensor parallelism (TP)
+
+- **Data parallelism (`DP=2`):** runs two independent full copies of the model (one per GPU) behind a load balancer. It doubles aggregate **throughput** under concurrent load, but does **not** lower single-request latency when there is no queue (`queue_mean = 0.1 ms`).
+- **Tensor parallelism (`TP=2`):** splits a single model's layers (attention heads and MLP weights) across two GPUs so both chips crunch the **same** request in parallel—lowering single-request prefill latency (minus inter-GPU synchronization overhead) and doubling total VRAM for larger models.
+
+## Scheduler step, chunked prefill, and production prefix caching
+
+In vLLM V1, one **scheduler step** is a single GPU forward pass that packs **both** active decode tokens (1 per decoding request) and new prefill tokens together, capped by **`--max-num-batched-tokens`**. Raising that cap from `2048` (default) to `8192` on our RTX 3090 exposed three direct tradeoffs:
+
+1. **Single-request long prefill got 45.0 ms faster (`588.7 → 543.7 ms`):** at `2048`, chunked prefill split a `4,203`-token prompt into three passes (`2048 + 2048 + 107`, three weight reads); at `8192`, all `4,203` tokens ran in one unchunked pass.
+2. **KV-cache capacity shrank by `~212 MiB` (`83,856 → 79,984` tokens, `4.48 → 4.27 GiB`):** at startup, vLLM profiles a worst-case forward pass of `max_num_batched_tokens` tokens to reserve peak temporary activation workspace, leaving less VRAM for KV blocks.
+3. **Concurrent long prefills stacked to `1,021.8 ms` p95 TTFT (Test D):** four simultaneous `~1,695`-token prompts (`~6,780 ≤ 8,192`) packed into one large forward pass, delaying first tokens until the whole batch finished. Keeping the default at `2048` protects interactive latency by letting decode steps interleave between shorter prefill chunks.
+
+In production serving, **Automatic Prefix Caching** pays off even across thousands of distinct users because static **system prompts and tool schemas** sit at the start of every session, and stateless **multi-turn chats** and **multi-step tool-calling loops** resend the prior conversation verbatim with only the latest turn or tool output appended at the end. Three practical engineering rules follow:
+
+- **Prompt ordering:** place static instructions, tools, and shared documents **first**, and dynamic user inputs **last**.
+- **Benchmark salting:** the opposite of seeding—prepend a unique run ID when measuring *cold* latency so back-to-back runs cannot accidentally reuse leftover KV blocks (as in Test D's `50.0%` hit rate from Sweep B's earlier `requests 0..5`).
+- **Routing and offloading:** across multiple replicas (`DP=N`), **prefix-aware / session-sticky routing** directs follow-up turns to the replica holding warm KV pages; when GPU HBM fills up, modern engines can offload idle KV pages to host **CPU DRAM** (for Qwen2.5-7B, a 4,200-token KV cache is `~230 MiB`, much smaller to transfer back over PCIe than recomputing a `544 ms` prefill).
+
 ## Interval notation
 
 `[0,V)` means **0 is included, V is excluded**. For integer IDs and V=25, valid values are 0 through 24. `positions <= t` means positions up to and including t.

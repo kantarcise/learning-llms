@@ -51,7 +51,7 @@ Before running sweeps, we locked a client-side latency target of **p95 TTFT ≤ 
 | 8 | 32 | 3.94 | 8.12 | 345.2 | 58.2 / 118.0 | 1046.5 | 21.7 | 0.0 / 36.9 / 881.7 | Pass |
 | 16 | 64 | 4.17 | 15.36 | **630.6** | 70.1 / **106.5** | 1071.8 | 22.9 | 0.0 / 35.1 / 916.7 | Pass |
 
-Every level passed with `0` errors and `0` preemptions. Output throughput scaled **13.6×** from `c=1` to `c=16` while per-user TPOT rose only **7%** (`21.4 → 22.9 ms`). Decode at batch size 1 is memory-bandwidth-bound (reading 14.25 GiB of BF16 weights per token), so continuous batching amortizes that weight read across all 16 concurrent requests.
+Every level passed with `0` errors and `0` preemptions. Output throughput scaled **13.6×** from `c=1` to `c=16` while per-user TPOT rose only **7%** (`21.4 → 22.9 ms`). Decode at batch size 1 is [memory-bandwidth-bound](glossary.md#prefill-vs-decode-and-the-hardware-roofline) (reading 14.25 GiB ≈ 15.3 GB of BF16 weights per token), so continuous batching amortizes that weight read across all 16 concurrent requests.
 
 ### Sweep B — Prompt length at `c=1`, before and after tuning `max_num_batched_tokens`
 
@@ -64,7 +64,7 @@ With vLLM V1's default `--max-num-batched-tokens 2048`, a 4,203-token prompt mis
 | 1,686 | 272.9 ms / 330.6 ms | 278.3 ms / 340.0 ms | 21.1 | Pass |
 | **4,203** | **588.7 ms / 673.2 ms** | **543.7 ms / 662.5 ms** | 21.1 | **Fail** |
 
-Removing the three-chunk split shaved **45.0 ms (-7.6%)** off server prefill (`588.7 → 543.7 ms`) at the cost of ~210 MiB of KV cache (`83,856 → 79,984` tokens). Even in one unchunked pass, `543.7 ms` (~7,730 prefill tok/s, ~108 TFLOPS effective BF16) reflects the RTX 3090's dense compute roofline for a 7B model rather than queuing or memory pressure.
+Removing the three-chunk split shaved **45.0 ms (-7.6%)** off server prefill (`588.7 → 543.7 ms`) at the cost of ~210 MiB of KV cache (`83,856 → 79,984` tokens; see [scheduler step and chunked prefill](glossary.md#scheduler-step-chunked-prefill-and-production-prefix-caching)). Even in one unchunked pass, `543.7 ms` (~7,730 prefill tok/s, ~108 TFLOPS effective BF16) reflects the RTX 3090's [compute-bound prefill roofline](glossary.md#prefill-vs-decode-and-the-hardware-roofline) for a 7B model rather than queuing or memory pressure.
 
 ### Bonus tests — Automatic Prefix Caching (Test C) and concurrent long prompts (Test D)
 
@@ -78,6 +78,6 @@ Removing the three-chunk split shaved **45.0 ms (-7.6%)** off server prefill (`5
 
 ## Keep-or-upgrade decision (Issue #65)
 
-**Keep the single RTX 3090.** It meets `p95 TTFT ≤ 500 ms` up to **16 concurrent short requests (15.36 req/s, 630.6 tok/s, 106.5 ms p95 TTFT)** and single-caller prompts up to **1,686 tokens (331 ms p95 TTFT)** with zero errors and zero preemptions. The only missed target—cold 4,203-token 7B BF16 prefill (`544 ms` server prefill)—is single-request compute-bound: a second replica (`DP=2`) would not speed it up (`queue_mean` was `0.1 ms`), and adding a second 3090 for `TP=2` exceeds the 750 W PSU and B450 PCIe slot budget. Keeping per-page chunks ≤ ~2k tokens and using prefix caching on shared context fits Month 4 and Month 5 cleanly on existing hardware.
+**Keep the single RTX 3090.** It meets `p95 TTFT ≤ 500 ms` up to **16 concurrent short requests (15.36 req/s, 630.6 tok/s, 106.5 ms p95 TTFT)** and single-caller prompts up to **1,686 tokens (331 ms p95 TTFT)** with zero errors and zero preemptions. The only missed target—cold 4,203-token 7B BF16 prefill (`544 ms` server prefill)—is single-request compute-bound: a second replica ([`DP=2`](glossary.md#data-parallelism-dp-vs-tensor-parallelism-tp)) would not speed it up (`queue_mean` was `0.1 ms`), and adding a second 3090 for [`TP=2`](glossary.md#data-parallelism-dp-vs-tensor-parallelism-tp) exceeds the 750 W PSU and B450 PCIe slot budget. Keeping per-page chunks ≤ ~2k tokens and using prefix caching on shared context fits Month 4 and Month 5 cleanly on existing hardware.
 
 [Recorded JSON results](https://github.com/kantarcise/learning-llms/blob/main/experiments/serving/results/rtx3090-mac-baseline.json) · [Issue #65](https://github.com/kantarcise/learning-llms/issues/65)
