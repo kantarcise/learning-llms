@@ -8,14 +8,9 @@ theme:
     - navigation.sections
     - navigation.top
     - content.code.copy
+    - content.tooltips
 nav:
   - Home: index.md
-  - Step Zero: 00-step-zero.md
-  - Preparation conversation: preparation/first-conversation.md
-  - Character-log experiment: preparation/training-comparison.md
-  - Cosmopedia experiment: preparation/cosmopedia.md
-  - Remote vLLM serving: preparation/vllm-serving.md
-  - Learning glossary: preparation/glossary.md
   - The Book:
       - 'Chapter 1 - Understanding Large Language Models': chapters/01-understanding-large-language-models.md
       - 'Chapter 2 - Working with Text Data': chapters/02-working-with-text-data.md
@@ -24,13 +19,27 @@ nav:
       - 'Chapter 5 - Pretraining on Unlabeled Data': chapters/05-pretraining-on-unlabeled-data.md
       - 'Chapter 6 - Finetuning for Text Classification': chapters/06-finetuning-for-text-classification.md
       - 'Chapter 7 - Finetuning to Follow Instructions': chapters/07-finetuning-to-follow-instructions.md
+  - Experiments & Serving:
+      - Character-log experiment: preparation/training-comparison.md
+      - Cosmopedia experiment: preparation/cosmopedia.md
+      - Remote vLLM serving: preparation/vllm-serving.md
+  - Reference:
+      - Learning glossary: preparation/glossary.md
   - Appendices:
+      - Foundations primer: preparation/first-conversation.md
       - Introduction to PyTorch: appendices/a-pytorch.md
       - Exercise review: appendices/c-exercise-review.md
+extra_css:
+  - stylesheets/extra.css
 markdown_extensions:
+  - abbr
   - md_in_html
   - admonition
   - pymdownx.details
+  - pymdownx.snippets:
+      check_paths: true
+      auto_append:
+        - includes/abbreviations.md
   - pymdownx.superfences
   - toc:
       permalink: true

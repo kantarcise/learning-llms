@@ -15,7 +15,7 @@ The main artifact is a chapter-by-chapter reading companion, following the appro
 
 ## Start here
 
-- [Step Zero — before the book arrives](reading/00-step-zero.md)
+- [Foundations Primer — from tokens to next-token predictions](docs/preparation/first-conversation.md)
 - [Reading index](reading/README.md)
 - [Six-month roadmap](ROADMAP.md)
 - [Experiments](experiments/README.md)

@@ -1,0 +1,6 @@
+/* Keep hover tooltips active in body prose without double-decorating headings or clickable links. */
+.md-typeset :is(h1, h2, h3, h4, h5, h6, a) abbr {
+  border-bottom: none;
+  text-decoration: none;
+  cursor: inherit;
+}

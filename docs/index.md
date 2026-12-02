@@ -4,11 +4,12 @@ My notes, explanations, and experiments while reading Sebastian Raschka's [*Buil
 
 ## Why?
 
-I learn by reading with full attention, writing things down, and unpacking ideas until I can explain them. This companion follows the book and grows with my understanding. My longer-term goal is to connect model internals to inference engineering.
+I learn by reading with full attention, writing things down, and unpacking ideas until I can explain them clearly. My longer-term goal is to connect model internals to serving LLMs in real products—spanning data and datasets, pretraining, post-training and fine-tuning, evaluation, and inference engineering.
 
 ## The structure
 
-- [Step Zero — before the book arrives](00-step-zero.md)
+Start with [Chapter 1](chapters/01-understanding-large-language-models.md). The [Foundations Primer](preparation/first-conversation.md) is optional if you'd like to trace one prediction from text to output.
+
 - [Chapter 1 — Understanding Large Language Models](chapters/01-understanding-large-language-models.md)
 - [Chapter 2 — Working with Text Data](chapters/02-working-with-text-data.md)
 - [Chapter 3 — Coding Attention Mechanisms](chapters/03-coding-attention-mechanisms.md)
@@ -16,13 +17,16 @@ I learn by reading with full attention, writing things down, and unpacking ideas
 - [Chapter 5 — Pretraining on Unlabeled Data](chapters/05-pretraining-on-unlabeled-data.md)
 - [Chapter 6 — Finetuning for Text Classification](chapters/06-finetuning-for-text-classification.md)
 - [Chapter 7 — Finetuning to Follow Instructions](chapters/07-finetuning-to-follow-instructions.md)
+- [Foundations Primer — From Tokens to Next-Token Predictions](preparation/first-conversation.md)
 - [Appendix A — Introduction to PyTorch](appendices/a-pytorch.md)
+- [Appendix C — Exercise Review](appendices/c-exercise-review.md)
 
-This companion grows chapter by chapter. Each chapter page records its reading progress and distinguishes developed notes from sections still to come.
+### Experiments and reference
 
-## How these notes grow
-
-Follow each chapter's sections. Explain unfamiliar terms, trace small examples, add useful figures and links, and explore a tangent when it resolves a real question. Record expected and observed results with code. End each chapter by explaining how its pieces fit together.
+- [Character-Log Experiment](preparation/training-comparison.md)
+- [Cosmopedia Experiment & KV-Cache Benchmark](preparation/cosmopedia.md)
+- [Month 3 — Remote vLLM Serving on the RTX 3090](preparation/vllm-serving.md)
+- [Learning Glossary](preparation/glossary.md)
 
 ## Sources
 
