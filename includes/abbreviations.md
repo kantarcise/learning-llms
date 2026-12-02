@@ -3,7 +3,7 @@
 *[KV cache]: Cached Key and Value vectors from earlier tokens at each layer, reused during decoding to avoid recomputing past positions.
 *[GQA]: Grouped-Query Attention — shares fewer Key/Value heads across groups of Query heads (e.g., 4 KV heads for 28 Q heads in Qwen2.5-7B), shrinking KV cache size.
 *[MHA]: Multi-Head Attention — classic attention where every Query head has its own Key and Value head.
-*[LoRA]: Low-Rank Adaptation — freezes pretrained weights W and trains a small low-rank side branch A × B (y = Wx + α((x @ A) @ B)).
+*[LoRA]: Low-Rank Adaptation — freezes pretrained weights and trains a small low-rank side branch in parallel, avoiding gradients and optimizer states on the frozen base model.
 *[SDPA]: Scaled Dot-Product Attention — PyTorch's built-in attention API that dispatches to fused kernels (such as FlashAttention-2) when device, dtype, and mask preconditions match.
 *[BF16]: Brain Floating Point (16-bit) — 1 sign, 8 exponent (same range as FP32), 7 mantissa bits; halves weight storage relative to FP32.
 *[FP16]: IEEE 754 Half-Precision Floating Point (16-bit) — 1 sign, 5 exponent (max 65,504), 10 mantissa bits.

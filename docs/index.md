@@ -8,6 +8,8 @@ I learn by reading with full attention, writing things down, and unpacking ideas
 
 ## The structure
 
+Start with [Chapter 1](chapters/01-understanding-large-language-models.md). The [Foundations Primer](preparation/first-conversation.md) is optional if you'd like to trace one prediction from text to output.
+
 - [Chapter 1 — Understanding Large Language Models](chapters/01-understanding-large-language-models.md)
 - [Chapter 2 — Working with Text Data](chapters/02-working-with-text-data.md)
 - [Chapter 3 — Coding Attention Mechanisms](chapters/03-coding-attention-mechanisms.md)
