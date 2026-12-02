@@ -43,23 +43,49 @@ A **tensor** is PyTorch's numerical array object. It can have zero, one, two, th
 
 An **embedding** is a numerical vector representing an entry. The token embedding table stores one trainable vector per vocabulary entry. Lookup retrieves the row indexed by a token ID: ID 12 selects the row for `j`.
 
-**The vocabulary size tells us how many rows. The width tells us how many coordinates per row.** Our table has 25 rows, each containing 32 floating-point numbers: shape `[25,32]`. Width is a chosen hyperparameter; the values are learned parameters.
+Illustrative 3-token vocabulary with **vector width 4** (table shape `[3, 4]`):
+
+```text
+Token ID    Embedding vector (width = 4 coordinates)
+0 ("a")  →  [ 0.21, -0.45,  0.88,  0.12]
+1 ("b")  →  [-0.10,  0.64,  0.03, -0.52]
+2 ("c")  →  [ 0.77,  0.15, -0.31,  0.40]
+```
+
+**The vocabulary size tells us how many rows. The width tells us how many coordinates per row.** Our character-log table has 25 rows, each containing 32 floating-point numbers: shape `[25, 32]`. Width is a chosen hyperparameter; the numbers inside each row are learned parameters.
 
 ## Position embedding and context length
 
-A **position embedding** is a vector selected by the position index, rather than token ID. Our table has 24 position rows, each with 32 coordinates. At position 0, the input to the block is `token_table[token_id] + position_table[0]`, added coordinate by coordinate.
+A **position embedding** is a vector selected by the position index, rather than token ID. Our table has 24 position rows, each with 32 coordinates. At position 0, the input to the block is `token_table[token_id] + position_table[0]`, added coordinate by coordinate (illustrative width 4):
+
+```text
+token_table[12]   = [ 0.20, -0.50,  0.80,  0.10]   ("j")
+position_table[0] = [ 0.01,  0.05, -0.02,  0.03]   (position 0)
+block input       = [ 0.21, -0.45,  0.78,  0.13]
+```
 
 **Context length** here is the maximum supported input length: 24 tokens. The eight-character inspection uses position rows 0–7. Learned absolute position tables are this model's design; other models represent position differently.
 
 ## Parameter, weight, bias, and hyperparameter
 
-A **parameter** is a stored number that training can adjust. **Weights** often refer to matrix entries or collectively to model parameters. A **bias** is a learned offset, such as the `b` in a linear transformation. Embedding coordinates and LayerNorm scale/shift are parameters too.
+A **parameter** is a stored number that training can adjust. **Weights** often refer to matrix entries or collectively to model parameters. A **bias** is a learned offset, such as the `b` in a linear transformation:
 
-A **hyperparameter** is a configuration choice, such as width 32, context length 24, or learning rate 0.003. Our embedding tables start randomly; not every parameter does (LayerNorm scales start at one and shifts at zero).
+```text
+weight w = 2.0, bias b = -0.5   (learned parameters, updated during training)
+input  x = 3.0  →  y = w × x + b = 2.0 × 3.0 + (-0.5) = 5.5
+```
+
+Embedding coordinates and LayerNorm scale/shift are parameters too. A **hyperparameter** is a configuration choice set before training, such as width 32, context length 24, or learning rate 0.003. Our embedding tables start randomly; not every parameter does (LayerNorm scales start at one and shifts at zero).
 
 ## Activation and forward pass
 
-An **activation** is a value computed while processing an input, such as a retrieved embedding or an attention output. It is not a newly stored learned parameter.
+An **activation** is a temporary value computed while processing an input, such as a retrieved embedding or an attention output. It is not a newly stored learned parameter:
+
+```text
+Stored weight W = [[1, 0], [0, 2]]   (saved in the checkpoint)
+Input x         = [3, 4]
+Activation y    = x @ W = [3, 8]     (temporary result for this input only)
+```
 
 A **forward pass** computes outputs from inputs using current parameters. It does not itself update our model's weights. `model(token_ids)` runs the model's `forward` through PyTorch's module-call machinery.
 
@@ -95,17 +121,24 @@ A **gradient** describes how a small change in a parameter affects loss locally.
 
 **Attention** combines value vectors using mixing amounts derived from query–key scores. Q, K, and V are temporary vectors computed with learned projection matrices. **Projection** here means a learned linear transformation, not necessarily a geometric orthogonal projection.
 
-For `[B,T,D]` queries and keys, `Q @ K.transpose(-2,-1)` gives `[B,T,T]` scores: each query compared with each key. `-2` and `-1` refer to the last two axes. A **causal mask** blocks future keys, so position t can access positions 0 through t. It still predicts the character after t.
+For `[B,T,D]` queries and keys, `Q @ K.transpose(-2,-1)` gives `[B,T,T]` scores: each query compared with each key. `-2` and `-1` refer to the last two axes. A **causal mask** blocks future keys, so position t can access positions 0 through t while still predicting the token after t (illustrative `3 × 3` scores, rounded):
+
+```text
+Raw 3×3 scores:          After causal mask:        After softmax:
+[ 1.0,  2.0,  0.5 ]      [ 1.0,  -∞,   -∞  ]      [ 1.000, 0.000, 0.000 ]
+[ 0.0,  2.0,  1.0 ]  →   [ 0.0,  2.0,  -∞  ]  →   [ 0.119, 0.881, 0.000 ]
+[ 0.5,  1.0,  1.5 ]      [ 0.5,  1.0,  1.5 ]      [ 0.186, 0.307, 0.506 ]
+```
 
 ## LayerNorm and residual connection
 
-**LayerNorm** normalizes a token's coordinates using their mean and variance (with a small stabilizing epsilon), then applies learned scale and shift. The two norms inside our block have separate parameters.
+**LayerNorm** normalizes a token's coordinates using their mean and variance (with a small stabilizing epsilon), then applies learned scale and shift. The two norms inside our block have separate parameters. For an illustrative vector `[2, 4]` (mean `3`, std `1`, scale `1`, shift `0`), LayerNorm outputs `[-1, 1]`.
 
-A **residual connection** adds an update to the incoming representation: `y = x + attention(norm1(x))`. The shortcut carries x unchanged to the addition. Here x already includes token and position embeddings.
+A **residual connection** adds an update to the incoming representation: `y = x + attention(norm1(x))`. For example, if incoming `x = [2.0, 4.0]` and the attention update is `[0.3, -0.5]`, the output is `[2.3, 3.5]`. The shortcut carries `x` unchanged to the addition. Here `x` already includes token and position embeddings.
 
 ## Feedforward network and GELU
 
-Our **feedforward network** applies `Linear(32,64) → GELU → Linear(64,32)` to each position, sharing weights across positions. It does not mix positions. **GELU** is a nonlinear activation function. The feedforward update is added through the second residual connection: `z = y + feedforward(norm2(y))`.
+Our **feedforward network** applies `Linear(32,64) → GELU → Linear(64,32)` to each position, sharing weights across positions. It does not mix positions. **GELU** is a smooth nonlinear activation function: unlike ReLU's hard zero for negative numbers, GELU maps `-2 → -0.046`, `0 → 0.000`, and `2 → 1.954` (rounded). The feedforward update is added through the second residual connection: `z = y + feedforward(norm2(y))`.
 
 ## Module, transformer block, and model
 
@@ -148,7 +181,7 @@ Naive self-attention computes `Q @ Kᵀ`, writes the full `[B, n_heads, T, T]` s
 
 ## LoRA (Low-Rank Adaptation)
 
-**LoRA** adapts a pretrained model without updating its full weight matrices. Every pretrained linear weight `W` is frozen (`requires_grad=False`), and a small trainable side branch of two skinny matrices `A` (`d_in × r`) and `B` (`r × d_out`) is added in parallel: `y = Wx + α((x @ A) @ B)`. Initializing `B` to all zeros ensures `A @ B = 0` at step 0, so training starts from the exact pretrained behavior without random noise.
+**LoRA** adapts a pretrained model without updating its full weight matrices. Every pretrained linear weight `W` is frozen (`requires_grad=False`), and a small trainable side branch of two skinny matrices `A` (`d_in × r`) and `B` (`r × d_out`) is added in parallel: `y = Wx + α((x @ A) @ B)`. For a `1,024 × 1,024` weight matrix (`1,048,576` parameters), rank `r = 16` adds only `1,024 × 16 + 16 × 1,024 = 32,768` trainable parameters (32× fewer). Initializing `B` to all zeros ensures `A @ B = 0` at step 0, so training starts from the exact pretrained behavior without random noise.
 
 Even though all frozen base weights stay in GPU memory, LoRA cuts training VRAM sharply because FP32 AdamW stores **16 bytes per trainable parameter** across four buckets: weights (`4 B`), gradients (`4 B`), first moment `m` (`4 B`), and second moment `v` (`4 B`). Freezing the base weights eliminates the last three buckets (`12 B/param`) for ~98% of the model.
 
