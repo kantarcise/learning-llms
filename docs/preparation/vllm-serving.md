@@ -39,7 +39,7 @@ From `sezaiMac`, that single streamed request returned 46 tokens in **1,013.4 ms
 
 ## Benchmark design and latency target
 
-Before running sweeps, we locked a client-side latency target of **p95 TTFT ≤ 500 ms** with `0` errors. The Mac client sent unique prompts (avoiding accidental prefix reuse except in Test C), kept `--max-tokens 128` fixed, and sampled vLLM's Prometheus `/metrics` endpoint before and after each run to separate queue wait, prefill, and decode time.
+Before running sweeps, we locked a client-side latency target of **p95 TTFT ≤ 500 ms** with `0` errors. The Mac client generated distinct prompts per request ID (`Request #0..N`), kept `--max-tokens 128` fixed, and sampled vLLM's Prometheus `/metrics` endpoint before and after each run to separate queue wait, prefill, and decode time. *(Because `make_prompt` reused the same `Request #{i}...` prefix across sequential `--approx-words` steps and back-to-back runs on the persistent server, later Sweep B lengths and Test D's first six requests partially hit Automatic Prefix Caching—see notes below.)*
 
 ### Sweep A — Concurrency at short prompts (~54 prompt tokens)
 
@@ -55,7 +55,7 @@ Every level passed with `0` errors and `0` preemptions. Output throughput scaled
 
 ### Sweep B — Prompt length at `c=1`, before and after tuning `max_num_batched_tokens`
 
-With vLLM V1's default `--max-num-batched-tokens 2048`, a 4,203-token prompt missed the 500 ms target (**673.2 ms** p95 TTFT, **588.7 ms** server prefill, **0.1 ms** queue wait). Because vLLM split 4,203 tokens into three 2,048-token prefill chunks, we tested the smallest single-host change: raising `--max-num-batched-tokens 8192` so long prompts run in one unchunked pass.
+With vLLM V1's default `--max-num-batched-tokens 2048`, a 4,203-token prompt missed the 500 ms target (**673.2 ms** p95 TTFT, **588.7 ms** server prefill, **0.1 ms** queue wait). Because sequential Sweep B steps (`w=250 → 1000 → 2500`) shared `client.py`'s `Request #{i}...` prefix on a server with Automatic Prefix Caching enabled, `w=2500` reused `~1,664` cached tokens from `w=1000` and still had `~2,539` uncached tokens—which `2048` split across two prefill chunks. We tested the smallest single-host change: raising `--max-num-batched-tokens 8192` so long prompts run in one unchunked pass.
 
 | Mean prompt tokens | Baseline (`2048`) prefill / p95 TTFT | Tuned (`8192`) prefill / p95 TTFT | TPOT p50 (ms) | Target ≤ 500 ms |
 | ---: | ---: | ---: | ---: | :---: |
@@ -64,7 +64,7 @@ With vLLM V1's default `--max-num-batched-tokens 2048`, a 4,203-token prompt mis
 | 1,686 | 272.9 ms / 330.6 ms | 278.3 ms / 340.0 ms | 21.1 | Pass |
 | **4,203** | **588.7 ms / 673.2 ms** | **543.7 ms / 662.5 ms** | 21.1 | **Fail** |
 
-Removing the three-chunk split shaved **45.0 ms (-7.6%)** off server prefill (`588.7 → 543.7 ms`) at the cost of ~210 MiB of KV cache (`83,856 → 79,984` tokens; see [scheduler step and chunked prefill](glossary.md#scheduler-step-chunked-prefill-and-production-prefix-caching)). Even in one unchunked pass, `543.7 ms` (~7,730 prefill tok/s, ~108 TFLOPS effective BF16) reflects the RTX 3090's [compute-bound prefill roofline](glossary.md#prefill-vs-decode-and-the-hardware-roofline) for a 7B model rather than queuing or memory pressure.
+Removing the chunked split shaved **45.0 ms (-7.6%)** off server prefill (`588.7 → 543.7 ms`) at the cost of `~212 MiB` of KV cache (`83,856 → 79,984` tokens; see [scheduler step and chunked prefill](glossary.md#scheduler-step-chunked-prefill-and-production-prefix-caching)). Even in one unchunked pass, `543.7 ms` for the `~2,539` uncached tokens (~66 TFLOPS sustained near the RTX 3090's **71 TFLOPS** dense BF16 ceiling—and **1,023.5 ms** TTFT for a truly cold 4,227-token prompt in Test C Request 1, ~62 TFLOPS) reflects the RTX 3090's [compute-bound prefill roofline](glossary.md#prefill-vs-decode-and-the-hardware-roofline) rather than queuing or memory pressure.
 
 ### Bonus tests — Automatic Prefix Caching (Test C) and concurrent long prompts (Test D)
 
@@ -74,10 +74,10 @@ Removing the three-chunk split shaved **45.0 ms (-7.6%)** off server prefill (`5
 | **Test D** | `c=4`, 12 reqs, ~1.7k prompts | 1,695 | **146.9** | 478.4 / 1021.8 | 22.5 | 50.0%* | Fail |
 
 - **Test C per-request TTFT (ms):** `[1023.5, 44.5, 49.2, 99.6, 45.5, 52.8]`. Once Request 1 populated the shared document's physical KV blocks, Requests 2–6 reused the complete 16-token prefix blocks via [PagedAttention page tables](glossary.md#pagedattention-and-automatic-prefix-caching) and prefilled only the short uncached tail, dropping TTFT by more than **10×** (`44.5–99.6 ms`).
-- **Test D:** Four simultaneous ~1.7k-token prompts (~6,780 prefill tokens batched inside `max_num_batched_tokens=8192`) stacked prefill compute to `1,021.8 ms` p95 TTFT while boosting output throughput 3.4× to `146.9 tok/s`. *Note:* `prefix_cache_hit_pct = 50.0%` occurred because requests 0–5 reused prompt strings still cached from Sweep B ten minutes earlier, while requests 6–11 were cold prefills.
+- **Test D:** Concurrent `~1,695`-token prompts (`c=4`, `max_num_batched_tokens=8192`) stacked prefill compute to `1,021.8 ms` p95 TTFT while boosting output throughput 3.4× to `146.9 tok/s`. *Note:* `prefix_cache_hit_pct = 50.0%` occurred because requests 0–5 reused prompt strings still cached from Sweep B ten minutes earlier, while requests 6–11 were cold prefills.
 
 ## Keep-or-upgrade decision (Issue #65)
 
-**Keep the single RTX 3090.** It meets `p95 TTFT ≤ 500 ms` up to **16 concurrent short requests (15.36 req/s, 630.6 tok/s, 106.5 ms p95 TTFT)** and single-caller prompts up to **1,686 tokens (331 ms p95 TTFT)** with zero errors and zero preemptions. The only missed target—cold 4,203-token 7B BF16 prefill (`544 ms` server prefill)—is single-request compute-bound: a second replica ([`DP=2`](glossary.md#data-parallelism-dp-vs-tensor-parallelism-tp)) would not speed it up (`queue_mean` was `0.1 ms`), and adding a second 3090 for [`TP=2`](glossary.md#data-parallelism-dp-vs-tensor-parallelism-tp) exceeds the 750 W PSU and B450 PCIe slot budget. Keeping per-page chunks ≤ ~2k tokens and using prefix caching on shared context fits Month 4 and Month 5 cleanly on existing hardware.
+**Keep the single RTX 3090.** It meets `p95 TTFT ≤ 500 ms` up to **16 concurrent short requests (15.36 req/s, 630.6 tok/s, 106.5 ms p95 TTFT)** and single-caller prompts up to **1,686 tokens (331 ms p95 TTFT)** with zero errors and zero preemptions. The only missed target—long ~4.2k-token 7B BF16 prefill (`544 ms` server prefill with partial prefix reuse in Sweep B; `1,023.5 ms` TTFT truly cold in Test C Request 1)—is single-request compute-bound: a second replica ([`DP=2`](glossary.md#data-parallelism-dp-vs-tensor-parallelism-tp)) would not speed it up (`queue_mean` was `0.1 ms`), and adding a second 3090 for [`TP=2`](glossary.md#data-parallelism-dp-vs-tensor-parallelism-tp) exceeds the 750 W PSU and B450 PCIe slot budget. Keeping per-page chunks ≤ ~2k tokens and using prefix caching on shared context fits Month 4 and Month 5 cleanly on existing hardware.
 
 [Recorded JSON results](https://github.com/kantarcise/learning-llms/blob/main/experiments/serving/results/rtx3090-mac-baseline.json) · [Issue #65](https://github.com/kantarcise/learning-llms/issues/65)
