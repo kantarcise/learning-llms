@@ -36,9 +36,10 @@ Their pattern is Material for MkDocs, book-aligned navigation, detailed section 
 ## Repository map
 
 - docs/index.md: companion home.
-- docs/chapters/: seven book chapters, currently scaffolds.
-- docs/appendices/a-pytorch.md: PyTorch companion notes.
-- docs/00-step-zero.md: preparation before the book arrives.
+- docs/chapters/: seven book chapters.
+- docs/appendices/: PyTorch notes, exercise review, and Foundations Primer (in docs/preparation/first-conversation.md).
+- docs/preparation/: glossary, character-log, Cosmopedia, and remote vLLM serving notes.
+- includes/abbreviations.md: site-wide hover tooltip glossary (via abbr + pymdownx.snippets).
 - templates/: chapter-note and experiment starters.
 - experiments/ and practice/: implementation, measurements, and interview practice as they happen.
 - ROADMAP.md: six-month plan at six hours a week.

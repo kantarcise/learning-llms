@@ -15,9 +15,9 @@ I learn by reading with full attention, writing things down, and unpacking ideas
 - [Chapter 5 — Pretraining on Unlabeled Data](chapters/05-pretraining-on-unlabeled-data.md)
 - [Chapter 6 — Finetuning for Text Classification](chapters/06-finetuning-for-text-classification.md)
 - [Chapter 7 — Finetuning to Follow Instructions](chapters/07-finetuning-to-follow-instructions.md)
+- [Foundations Primer — From Tokens to Next-Token Predictions](preparation/first-conversation.md)
 - [Appendix A — Introduction to PyTorch](appendices/a-pytorch.md)
 - [Appendix C — Exercise Review](appendices/c-exercise-review.md)
-- [Foundations Primer — From Tokens to Next-Token Predictions](preparation/first-conversation.md)
 
 ### Experiments and reference
 

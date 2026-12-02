@@ -2,7 +2,7 @@
 
 | Reading | Notes | Status |
 | --- | --- | --- |
-| Preparation | [Step Zero](00-step-zero.md); [conversation and handoff](../docs/preparation/first-conversation.md) | Discussion in progress; exercises not completed |
+| Preparation | [Foundations Primer](../docs/preparation/first-conversation.md); [Learning Glossary](../docs/preparation/glossary.md) | Rewritten as appendix; glossary active |
 | Chapter 1 | Create notes when reading begins | Not started |
 | Chapter 2 | Create notes when reading begins | Not started |
 | Chapter 3 | Create notes when reading begins | Not started |

@@ -29,12 +29,15 @@ nav:
       - Foundations primer: preparation/first-conversation.md
       - Introduction to PyTorch: appendices/a-pytorch.md
       - Exercise review: appendices/c-exercise-review.md
+extra_css:
+  - stylesheets/extra.css
 markdown_extensions:
   - abbr
   - md_in_html
   - admonition
   - pymdownx.details
   - pymdownx.snippets:
+      check_paths: true
       auto_append:
         - includes/abbreviations.md
   - pymdownx.superfences
