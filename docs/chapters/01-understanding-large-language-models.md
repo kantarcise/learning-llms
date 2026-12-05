@@ -1,6 +1,6 @@
 # Chapter 1 — Understanding Large Language Models
 
-Notes on Chapter 1 of Sebastian Raschka's *Build a Large Language Model (From Scratch)*, covering sections 1.1 through 1.7 alongside our companion diagrams and experiments. See the [author's official companion repository](https://github.com/rasbt/LLMs-from-scratch).
+Notes on Chapter 1 of Sebastian Raschka's *Build a Large Language Model (From Scratch)*, covering sections 1.1 through 1.7 alongside our companion diagrams and experiments. The book follows a [three-stage roadmap](#17-building-a-large-language-model) (data & attention, pretraining a GPT-style model, and fine-tuning), and the upcoming chapters walk through every stage in code. See the [author's official companion repository](https://github.com/rasbt/LLMs-from-scratch).
 
 !!! note "Before the chapter: the Python foundation"
     The book assumes comfort with Python before connecting it to tensors, model architecture, and training. If you want a refresher alongside this companion, [*Fluent Python*](https://www.amazon.com/dp/1492056359) and [*Data Structures and Algorithms in Python*](https://www.amazon.com/dp/1118290275) are great foundations.
@@ -128,17 +128,20 @@ We have not yet taken either trained model and adapted it with labeled task exam
 
 ## 1.4 Introducing the transformer architecture
 
-### Why do encoder and decoder feel like black boxes?
+### Encoder-decoder versus decoder-only
 
-This figure initially felt harder to follow than our detailed walkthrough. We had already unpacked tokenization, embeddings, normalization, attention, residual connections, and feedforward layers. Now the book groups many operations into two large boxes: **encoder** and **decoder**.
+Textbook Transformer diagrams often group dozens of operations into two big boxes: an **encoder** and a **decoder**. The easiest way to read them is to separate the two model families:
 
-The important bridge is that the figure describes the **original encoder–decoder Transformer**, while both our experiments use a **GPT-like, decoder-only architecture**. We did not accidentally leave an encoder out of an otherwise identical translation model.
+- **Original Transformer (encoder-decoder, 2017):** built for translation with **two** stacks. The **encoder** reads the full source sentence (`"Good morning"`), and the **decoder** generates the translation (`"Guten Morgen"`) one token at a time while consulting the encoder's output through **cross-attention**.
+- **GPT-style LLMs (decoder-only, what we build in this book):** drop the separate encoder and cross-attention completely. One stack of causal transformer blocks reads the prompt and continues generating new tokens in the same single stream.
+
+If you are used to **CNN image classifiers**, read a GPT-style LLM the exact same way: instead of `image → Conv blocks → class probabilities (cat: 0.91, dog: 0.04)`, an LLM runs `tokens → Transformer blocks → vocabulary probabilities (Morgen: 0.89, Tag: 0.07)`, then appends the winning token back onto the input and repeats until `[END]`.
 
 <figure markdown="1">
 
-![Comparison of the original encoder-decoder translation model with our GPT-like decoder-only experiments, showing self-attention, cross-attention, feedforward layers, and next-token scores.](../assets/chapter-01/encoder-decoder.svg)
+![Side-by-side comparison of the original two-stream encoder-decoder Transformer for translation versus a single-stream GPT-style decoder-only LLM.](../assets/chapter-01/encoder-decoder.svg)
 
-<figcaption markdown="span">Original companion illustration. Tokenization, lookup, and position information are grouped together at the input; block internals are expanded enough to connect to our walkthrough. Normalization order and other details vary across implementations.</figcaption>
+<figcaption markdown="span">Original companion diagram contrasting the 2017 encoder-decoder Transformer (left) with the single-stream GPT-style decoder-only architecture built in this book (right).</figcaption>
 </figure>
 
 ### The original translation model: two streams
@@ -169,13 +172,21 @@ Final normalization → vocabulary projection → next-token logits
 
 That is the path we already traced in `TinyTransformer.forward` for the [character-log model](https://github.com/kantarcise/learning-llms/blob/main/experiments/character-logs/model.py) and `LanguageModel.forward` for the [Cosmopedia model](https://github.com/kantarcise/learning-llms/blob/main/experiments/cosmopedia/model.py). The former has one block; the latter has four. The existing experiment pages explain the [character-log run](../preparation/training-comparison.md) and [Cosmopedia run](../preparation/cosmopedia.md).
 
-The name **decoder-only** refers to the causal, output-generating model family. It does not mean the model receives vectors from a separate encoder, and it is not identical to copying the original decoder unchanged. Also, a tokenizer's `decode` function merely turns token IDs back into text; it is not a Transformer decoder stack.
+The word **decode** gets overloaded in three different ways across LLM engineering (see also [the closing calculation-path diagram](#encoder-and-decoder-useful-names-incomplete-explanations)):
 
-We already know the operations inside our blocks. For this reading, the new idea is how those operations are arranged into different model families. We do not need to redo the attention mathematics before continuing; [Chapter 3](03-coding-attention-mechanisms.md) is where the book develops attention in detail.
+| Usage | What it actually means |
+| --- | --- |
+| **Decoder-only architecture** (this chapter) | The GPT-style causal block stack that generates tokens left-to-right without a separate encoder or cross-attention. |
+| **Decode phase** (inference serving) | Generating output tokens `2..N` one token at a time after prefill finishes (measured by TPOT). |
+| **`tokenizer.decode(ids)`** (tokenization) | A lookup function that converts integer token IDs back into readable text. |
+
+We already know the operations inside our blocks. For this reading, the new idea is how those operations are arranged into different model families; [Chapter 3](03-coding-attention-mechanisms.md) develops attention in detail.
 
 ### BERT-like versus GPT-like models
 
-My initial picture was “BERT fills masked words; GPT continues a prefix.” That is a useful starting point, with two refinements: the units are tokens, and these describe typical **pretraining objectives**, not a requirement that every later use contain a mask or an unfinished sentence.
+Once you split the original 2017 Transformer into its two halves (encoder and decoder), two major model families emerged by keeping just **one** half each: **BERT** (*Bidirectional Encoder Representations from Transformers*) kept only the **encoder** stack, while **GPT** (*Generative Pretrained Transformer*) kept only the **decoder** stack.
+
+A useful starting picture is “BERT fills masked tokens using both sides; GPT continues a prefix left-to-right.” These describe typical **pretraining objectives**, not a requirement that every later use contain a mask or an unfinished sentence.
 
 | Question | BERT-like encoder model | GPT-like causal model |
 | --- | --- | --- |
@@ -187,7 +198,7 @@ My initial picture was “BERT fills masked words; GPT continues a prefix.” Th
 
 BERT's masked-language modeling trains representations using context on both sides; its original training also used another objective. Not every selected token is literally replaced by `[MASK]`. During downstream classification, an encoder can receive an ordinary unmasked input. See the [BERT paper](https://arxiv.org/abs/1810.04805).
 
-For GPT-style training, we can supply a complete text window and calculate next-token loss at many positions in parallel. The **causal attention mask** makes each position behave as though only its prefix is visible. This connects directly to our shifted `job=orde` / `ob=order` example. At generation time, we extend the available prefix one token at a time; the initial prefix can itself be a complete sentence or instruction.
+For GPT-style training, we can supply a complete text window and calculate next-token loss at many positions in parallel. The **causal attention mask** makes each position behave as though only its prefix is visible. This connects directly to our shifted [`job=orde` / `ob=order` walkthrough](../preparation/first-conversation.md#eight-next-token-tasks-and-one-weight-update) from the [character-log experiment](../preparation/training-comparison.md). At generation time, we extend the available prefix one token at a time; the initial prefix can itself be a complete sentence or instruction.
 
 I wondered whether BERT-like models are useful anymore. Encoder models still have roles in classification, retrieval, and representation learning. For example, the authors of [ModernBERT](https://huggingface.co/blog/modernbert) describe a newer encoder family evaluated on classification and retrieval tasks. That is a reason to keep the architecture distinction, rather than treating encoder models as an obsolete step toward chat models. We do not need a separate encoder experiment to continue this chapter.
 
@@ -210,19 +221,21 @@ This helps separate three ideas:
 - **Fine-tuning:** update pretrained weights using additional training examples for an adaptation goal.
 - **Zero-/few-shot prompting:** use existing weights, with zero or a few demonstrations in the input context.
 
+In practice, few-shot prompting is useful when you want to steer output format, tone, or edge-case rules immediately without training or deploying a separate checkpoint: think of showing a contractor three sample outputs before they start. The serving tradeoff is that those examples consume prompt tokens on every request (though [Automatic Prefix Caching](../preparation/glossary.md#pagedattention-and-automatic-prefix-caching) can amortize them when placed at the front of the prompt), whereas fine-tuning bakes the behavior into the weights.
+
 ### Transformer is an architecture, not a synonym for LLM
 
-The distinction at the end of this section is useful: not all Transformers are language models. A Transformer can process other kinds of sequences, such as image patches in the [Vision Transformer paper](https://arxiv.org/abs/2010.11929). That connects back to my computer-vision background.
+Not every Transformer is a language model. A **Transformer** is a general neural-network architecture for processing sequences of vectors: feed it image patches and you get a Vision Transformer ([ViT](https://arxiv.org/abs/2010.11929)), feed it audio frames and you get speech models, or feed it biological sequences for protein folding.
 
-In this book, the focus is transformer-based language models similar to GPT. That scope does not make “Transformer” and “LLM” interchangeable terms.
+An **LLM** is what you get when you apply that architecture (typically a GPT-style decoder-only Transformer) to text tokens at large scale. In this book we focus on GPT-style LLMs, but “Transformer” and “LLM” are not interchangeable terms.
 
 ## 1.5 Utilizing large datasets
 
 ### Corpus size is not the same as the training budget
 
-A **corpus** is a collection of text gathered for study or training; the plural is **corpora**. Our six fictional log sequences form a tiny corpus. Cosmopedia and Dolma are much larger examples. See the [glossary](../preparation/glossary.md#corpus).
+A **corpus** is a collection of text gathered for study or training (plural: **corpora**). Our six fictional log sequences form a tiny corpus; Cosmopedia and Dolma are much larger examples (see [Corpus in the glossary](../preparation/glossary.md#corpus)).
 
-The GPT-3 table prompted a question: if the available sources totaled 499 billion tokens, why did training process 300 billion?
+Looking at GPT-3's pretraining sources raises a natural question: if the available sources totaled **499 billion** tokens, why did training process **300 billion**?
 
 | GPT-3 source | Available tokens |
 | --- | ---: |
@@ -233,30 +246,28 @@ The GPT-3 table prompted a question: if the available sources totaled 499 billio
 | Wikipedia | 3 billion |
 | **Total** | **499 billion** |
 
-Common Crawl is **410 billion**, correcting the spoken transcription of 4 billion. The original [GPT-3 paper, section 2.2](https://arxiv.org/html/2005.14165v4#S2.SS2) explains unequal sampling: sources considered higher quality were revisited, while Common Crawl and Books2 received less than a complete pass. Thus 300 billion tokens processed does not mean 300 billion distinct tokens selected once.
+The answer is **unequal sampling** ([GPT-3 paper, §2.2](https://arxiv.org/html/2005.14165v4#S2.SS2)): training budgets are constrained by compute, not just disk size. Higher-quality sources (like Wikipedia and Books1) were sampled multiple times, while Filtered Common Crawl and Books2 received less than a single full pass. So 300 billion tokens processed does not mean 300 billion distinct tokens read once, and later [Chinchilla scaling-law research](https://arxiv.org/abs/2203.15556) revisited how to balance model size against training-token count.
 
-We did not find a definitive explanation for the precise 300-billion cutoff. The paper does connect its training choices to then-current scaling-law guidance favoring larger models trained on fewer tokens. Later [Chinchilla research](https://arxiv.org/abs/2203.15556) revised the model-size/training-data balance; it does not reveal the original team's exact decision process.
+The same rule shows up on a smaller scale in our [Cosmopedia run](../preparation/cosmopedia.md): available text on disk and total tokens processed during training are separate numbers, especially when batches repeat across epochs.
 
-This connects to our [Cosmopedia run](../preparation/cosmopedia.md): available text and tokens processed during training are different quantities, especially when batches can repeat.
+### Open-data scale: Dolma
 
-### Dolma is available, but version and units matter
-
-[Dolma](https://huggingface.co/datasets/allenai/dolma) is a publicly released corpus from AI2, with [open-source processing tools](https://github.com/allenai/dolma). The corpus uses the ODC-BY data license. The dataset card lists these **gzip-compressed** sizes:
+GPT-3's training corpus was never released publicly, so open-weight LLMs rely on public corpora such as AI2's [Dolma](https://huggingface.co/datasets/allenai/dolma) (released under ODC-BY with [open-source processing tools](https://github.com/allenai/dolma)). The dataset card lists these **gzip-compressed** download sizes:
 
 | Release | Compressed size | Context |
 | --- | ---: | --- |
-| v1.5 | 6.4 TB | Described as roughly 3 trillion tokens |
+| v1.5 | 6.4 TB | Roughly 3 trillion tokens |
 | v1.6 | 5.4 TB | Updated corpus |
-| v1.7 | 4.5 TB | Listed as the default release when checked |
+| v1.7 | 4.5 TB | Default release when checked |
 | v1.6 sample | 16.4 GB | Roughly 10 billion tokens |
 
-Source: [official version table](https://huggingface.co/datasets/allenai/dolma#versions), checked October 16, 2026. These are download sizes, not decompressed or tokenized storage requirements. We have not downloaded Dolma; it is a reading reference, not a new experiment to complete.
+Source: [official Dolma version table](https://huggingface.co/datasets/allenai/dolma#versions). These are compressed download sizes, not decompressed or tokenized storage requirements.
 
 ### The encouraging part: reuse pretrained weights
 
-The section ends with a useful practical point: we do not need to repeat enormous pretraining runs for every application. Available pretrained models can be adapted to particular tasks using much smaller task-specific datasets. The required data and resulting quality still depend on the task and starting model.
+Multi-terabyte corpora like Dolma show why pretraining from scratch is so expensive, which brings us to §1.5's practical takeaway: we do not need to repeat enormous pretraining runs for every application. Available pretrained models can be adapted to particular tasks using much smaller task-specific datasets (as we do with GPT-2 Medium in Chapters 6 and 7).
 
-This differs from both our experiments: we initialized their weights randomly. Reusing a trained model would start from language patterns already learned, then adapt them. The preparation runs helped expose the mechanism; they were not meant to reproduce the capabilities or training budgets in this table.
+That differs from our preparation runs (character-logs and Cosmopedia), where we initialized weights randomly from scratch to expose how the pretraining mechanism works rather than to match the scale of the tables above.
 
 ## 1.6 A closer look at the GPT architecture
 
@@ -272,6 +283,12 @@ Target positions:  o b = o r d e r
 There are still targets and a loss. We construct them by shifting the text, rather than manually labeling each prediction. That is the self-labeling idea here; the model is not inventing its own ground truth. Text collection, cleaning, and filtering still require work. CNNs can also be trained with self-supervised objectives, so the distinction is the training setup rather than images versus text.
 
 Our [shifted-target walkthrough](../preparation/first-conversation.md#eight-next-token-tasks-and-one-weight-update) explains those eight prediction tasks; the [training comparison](../preparation/training-comparison.md) records the subsequent runs.
+
+!!! note "Four learning paradigms at a glance"
+    - **Supervised learning:** humans supply explicit labels or bounding boxes (image classification, spam detection, or instruction fine-tuning).
+    - **Self-supervised learning:** targets are constructed automatically from the raw data itself (next-token prediction in GPT, masked tokens in BERT).
+    - **Unsupervised learning:** finds structure or clusters in data without target labels (e.g., k-means clustering, PCA).
+    - **Reinforcement learning:** learns a policy from reward or preference signals through interaction (used in later LLM post-training stages).
 
 ### Autoregressive generation: predict, append, repeat
 
@@ -290,9 +307,9 @@ Each row uses the **same model and weights**. We perform another forward pass to
 
 Generation is sequential across newly produced tokens. Pretraining is different: correct tokens from the dataset supply the shifted targets and prefixes, so many positions can be trained together with a causal mask. We do not have to generate a sentence token by token to calculate its training loss.
 
-### This is what we were building all along
+### The GPT decoder-only dataflow
 
-The book describes GPT as decoder-style rather than an encoder–decoder translation model. As discussed in [1.4](#14-introducing-the-transformer-architecture), that means our models do not need a separate encoder or encoder–decoder cross-attention. “Decoder-only” is not the original decoder copied unchanged.
+The book describes GPT as decoder-style rather than an encoder-decoder translation model. As discussed in [1.4](#14-introducing-the-transformer-architecture), that means our models do not need a separate encoder or encoder-decoder cross-attention. “Decoder-only” is not the original decoder copied unchanged.
 
 The familiar path remains:
 
@@ -301,15 +318,13 @@ Token IDs → embeddings + positions → causal transformer blocks
           → final normalization → vocabulary scores → next token
 ```
 
-That explains why our preparation began with attention, one transformer block, and a tiny language model. We were building **small GPT-like architectures and pretraining them from scratch**. The assistant should have named that overall connection more explicitly at the beginning.
-
-The [character-log model](https://github.com/kantarcise/learning-llms/blob/main/experiments/character-logs/model.py) has one block. The [Cosmopedia model](https://github.com/kantarcise/learning-llms/blob/main/experiments/cosmopedia/model.py) has four blocks and multiple attention heads. Both connect the book's concepts to code we can inspect. They illustrate shared foundations, not every detail or capability of larger GPT models.
+In our preparation experiments, we built small GPT-like architectures and pretrained them from scratch using this exact pipeline. The [character-log model](https://github.com/kantarcise/learning-llms/blob/main/experiments/character-logs/model.py) has one block; the [Cosmopedia model](https://github.com/kantarcise/learning-llms/blob/main/experiments/cosmopedia/model.py) has four blocks and multiple attention heads. Both connect the book's concepts to runnable code while illustrating shared foundations rather than the scale of larger GPT models.
 
 “Relatively simple” is a comparison of architectural structure. It does not mean training a capable language model is easy, or that every later model uses exactly the same design. The next-token objective and the block structure give us a useful foundation to recognize as the book develops them.
 
 ### Emergent behavior: capabilities beyond the explicit training task
 
-The book uses **emergent behavior** to describe an ability to perform tasks the model was not explicitly trained to perform. The connection to our discussion is that next-token prediction is the explicit pretraining objective, while a capable model may also use its learned patterns to answer questions or translate prompted text.
+In systems and science, **emergent** describes a higher-level property that appears when simple rules operate at scale, even though it was never programmed directly (like a traffic jam emerging from individual cars braking). In LLMs, **emergent behavior** describes the ability to perform tasks the model was not explicitly trained for: next-token prediction is the only explicit pretraining objective, yet a large enough model can use those learned patterns to answer questions, summarize, or translate prompted text.
 
 This does not establish that the training corpus contained no related examples, nor does the term imply consciousness. It also does not mean every small next-token model acquires these abilities: our experiments learned patterns, but their generated text did not demonstrate broad task competence.
 
@@ -333,37 +348,27 @@ The author's three stages provide a map for the implementation work ahead. Secti
 
 Fine-tuning is a common next stage, not a requirement for every language model. A pretrained base model is already a model and can generate text. Classification and instruction following are different adaptation paths, rather than mandatory steps that every model must undergo in sequence.
 
-### Why follow the book when we can ask questions here?
-
-I wondered whether we could cover all of this just by asking the assistant. The useful division of work is that the book supplies an ordered sequence, a stable reference, and the author's explanations and implementation. Our conversations help unpack dense lines, connect them to my CNN and Python experience, and check my interpretation.
-
-The preparation means parts of the book now look familiar. That is useful, but recognizing a diagram is not the same as independently implementing and explaining it. The upcoming chapters provide an opportunity to work through those details in a deliberate order, without needing another preparation detour first.
+!!! tip "Why follow a book when you can just ask an AI?"
+    A book supplies an ordered sequence, a stable reference, and a coherent end-to-end implementation. Conversations with an AI help unpack dense lines, connect concepts to prior engineering experience, and test your understanding. Recognizing a diagram is not the same as implementing and explaining it from scratch: the upcoming chapters build those details in a deliberate order.
 
 ## Questions to carry forward
 
-- How should I distinguish useful language competence from the different meanings of “understanding”?
-- As I read, how does next-token prediction connect to the broader abilities demonstrated by larger models?
-
-The consciousness question is worth keeping, but we do not need to resolve it to follow the architecture. We can carry it forward while moving into Chapter 2.
+- How should we distinguish useful language competence from human-like “understanding”?
+- How does simple next-token prediction give rise to the broader abilities demonstrated by larger models?
+- Where does the philosophical question of consciousness sit relative to observable model behavior?
 
 ## End of chapter
 
-Chapter 1 reading is complete. 🎉 No unrecorded exercises are claimed as completed.
+### Key takeaways
 
-### What I want to retain
-
-- Modern LLMs extend beyond individual NLP tasks. Earlier NLP included rule-based, statistical, and neural approaches; the history is broader than a single replacement of rules by LLMs.
-- Next-token pretraining is self-supervised: the text provides targets. Fine-tuning can then adapt a pretrained model to a task or instruction format.
-- GPT-like models generate [autoregressively](../preparation/glossary.md#autoregressive-generation): predict a token, append it, and use the extended context for the next prediction.
-- The Transformer family includes encoder-only, decoder-only, and encoder–decoder designs. The book concentrates on a GPT-like decoder-only model.
+- Modern LLMs extend beyond single-task NLP pipelines. Earlier NLP included rule-based, statistical, and neural approaches; the history is broader than a single replacement of rules by LLMs.
+- Next-token pretraining is self-supervised: the text supplies its own shifted targets. Fine-tuning can then adapt a pretrained model to a classification task or instruction format.
+- GPT-style models generate [autoregressively](../preparation/glossary.md#autoregressive-generation): predict a token, append it, and use the extended context for the next prediction.
+- The Transformer family includes encoder-only (BERT-style), decoder-only (GPT-style), and encoder-decoder designs. This book focuses on building a GPT-style decoder-only model.
 
 ### Encoder and decoder: useful names, incomplete explanations
 
-My reaction to the summary was that “encoder parses text; decoder generates text” tells me less than the concrete calculations we have already followed. The labels feel overloaded. I find it easier to reason about tokens, embeddings, attention, normalization, residual connections, and the feedforward network.
-
-Both levels have a purpose. **Encoder and decoder describe roles and information flow**: in the original translation Transformer, the encoder produces contextual representations of the source, and the decoder predicts target tokens using earlier target tokens and those source representations. An encoder is not merely a parser. A Transformer decoder is also different from a tokenizer's operation that converts token IDs back to text.
-
-**The detailed calculation path describes how our particular model implements its role:**
+Saying “an encoder parses text and a decoder generates text” tells you less than the actual tensor operations inside a block, and the words themselves are overloaded (as summarized in [§1.4](#what-does-that-mean-for-our-code)). Both levels have a purpose: **encoder and decoder** describe high-level roles and information flow, while the calculation path below shows what a GPT-style block actually executes:
 
 ```text
 Token IDs
