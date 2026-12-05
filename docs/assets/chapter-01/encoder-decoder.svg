@@ -15,7 +15,7 @@
 
   <g font-family="system-ui, -apple-system, 'Segoe UI', Arial, sans-serif" fill="#0f172a">
     <!-- Left panel container: Original Encoder-Decoder -->
-    <rect x="24" y="24" width="632" height="632" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <rect x="24" y="24" width="632" height="606" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
     <text x="48" y="62" font-size="22" font-weight="700">1. Original Transformer (Encoder-Decoder)</text>
     <text x="48" y="88" font-size="15" fill="#475569">Built for translation: two separate token streams linked by cross-attention</text>
 
@@ -42,7 +42,7 @@
     <rect x="364" y="232" width="268" height="260" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="1.8"/>
     <text x="380" y="264" font-size="19" font-weight="700" fill="#92400e">Decoder stack</text>
     <text x="380" y="294" font-size="15" fill="#78350f">• Causal self-attention</text>
-    <text x="392" y="315" font-size="14" fill="#475569">(past target tokens only)</text>
+    <text x="392" y="315" font-size="13.5" fill="#475569">(current &amp; past target tokens only)</text>
 
     <!-- Cross-attention highlight box -->
     <rect x="380" y="336" width="236" height="76" rx="8" fill="#f3e8ff" stroke="#7c3aed" stroke-width="1.8"/>
@@ -70,37 +70,37 @@
     <text x="64" y="594" font-size="13.5" fill="#475569">decoder loops token by token.</text>
 
     <!-- Right panel container: GPT-Style Decoder-Only -->
-    <rect x="680" y="24" width="416" height="632" rx="14" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+    <rect x="680" y="24" width="416" height="606" rx="14" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
     <text x="704" y="62" font-size="22" font-weight="700" fill="#312e81">2. GPT-Style LLM (Decoder-Only)</text>
     <text x="704" y="88" font-size="15" fill="#475569">What we build in this book: one unified token stream</text>
 
     <!-- Single input stream -->
     <rect x="704" y="116" width="368" height="74" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5"/>
     <text x="720" y="144" font-size="17" font-weight="700">Single sequence (prompt + reply)</text>
-    <text x="720" y="170" font-size="14" fill="#334155">"Translate: Good morning → Guten" → IDs + emb</text>
+    <text x="720" y="170" font-size="13.5" fill="#334155">"Translate: Good morning → Guten" → IDs + emb</text>
     <path d="M888 190 V224" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
 
     <!-- Causal stack -->
     <rect x="704" y="232" width="368" height="260" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
     <text x="720" y="264" font-size="19" font-weight="700" fill="#312e81">Causal transformer blocks (× N)</text>
-    <text x="720" y="298" font-size="14.5" fill="#1e1b4b">• LayerNorm → causal self-attention → + residual</text>
+    <text x="720" y="298" font-size="14" fill="#1e1b4b">• LayerNorm → causal self-attention → + residual</text>
     <text x="732" y="320" font-size="13.5" fill="#475569">(each token sees itself and earlier tokens only)</text>
-    <text x="720" y="352" font-size="14.5" fill="#1e1b4b">• LayerNorm → feedforward (MLP) → + residual</text>
+    <text x="720" y="352" font-size="14" fill="#1e1b4b">• LayerNorm → feedforward (MLP) → + residual</text>
 
     <!-- Clear contrast badges -->
     <rect x="720" y="380" width="336" height="44" rx="8" fill="#ffffff" stroke="#a5b4fc" stroke-width="1.4"/>
-    <text x="738" y="407" font-size="14.5" font-weight="700" fill="#4338ca">✓ No separate encoder   ✓ No cross-attention</text>
+    <text x="888" y="407" text-anchor="middle" font-size="13.5" font-weight="700" fill="#4338ca">✓ No separate encoder  ·  ✓ No cross-attention</text>
 
-    <text x="720" y="452" font-size="13.5" fill="#475569">Same block pattern scales from tiny experiments</text>
-    <text x="720" y="472" font-size="13.5" fill="#475569">to GPT-2 (12–24 blocks) and Qwen2.5-7B (28 blocks).</text>
+    <text x="720" y="452" font-size="13" fill="#475569">Same block pattern scales from tiny experiments</text>
+    <text x="720" y="472" font-size="13" fill="#475569">to GPT-2 (12–48 blocks) and Qwen2.5-7B (28).</text>
 
     <!-- Output -->
     <path d="M888 492 V526" fill="none" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
     <rect x="704" y="534" width="368" height="72" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6"/>
     <text x="720" y="562" font-size="17" font-weight="700" fill="#1e40af">Vocabulary logits → next token</text>
-    <text x="720" y="588" font-size="14" fill="#1e3a8a">Predicts "Morgen" → append to same stream &amp; repeat</text>
+    <text x="720" y="588" font-size="13.5" fill="#1e3a8a">Predicts "Morgen" → append to stream &amp; repeat</text>
 
-    <!-- Bottom caption bar -->
-    <text x="48" y="640" font-size="13" fill="#64748b">Conceptual architecture map (exact normalization placement and attention variants differ across models).</text>
+    <!-- Full-width footer caption below both panels -->
+    <text x="560" y="658" text-anchor="middle" font-size="13" fill="#64748b">Conceptual architecture map (exact normalization placement and attention variants differ across models).</text>
   </g>
 </svg>

@@ -135,7 +135,7 @@ Textbook Transformer diagrams often group dozens of operations into two big boxe
 - **Original Transformer (encoder-decoder, 2017):** built for translation with **two** stacks. The **encoder** reads the full source sentence (`"Good morning"`), and the **decoder** generates the translation (`"Guten Morgen"`) one token at a time while consulting the encoder's output through **cross-attention**.
 - **GPT-style LLMs (decoder-only, what we build in this book):** drop the separate encoder and cross-attention completely. One stack of causal transformer blocks reads the prompt and continues generating new tokens in the same single stream.
 
-If you are used to **CNN image classifiers**, read a GPT-style LLM the exact same way: instead of `image → Conv blocks → class probabilities (cat: 0.91, dog: 0.04)`, an LLM runs `tokens → Transformer blocks → vocabulary probabilities (Morgen: 0.89, Tag: 0.07)`, then appends the winning token back onto the input and repeats until `[END]`.
+If you are used to **CNN image classifiers**, read a GPT-style LLM the exact same way: instead of `image → Conv blocks → class probabilities (cat: 0.91, dog: 0.04)`, an LLM runs `tokens → Transformer blocks → vocabulary probabilities (Morgen: 0.89, Tag: 0.07)`, then appends the selected token back onto the input and repeats until a stop token.
 
 <figure markdown="1">
 
@@ -178,7 +178,7 @@ The word **decode** gets overloaded in three different ways across LLM engineeri
 | --- | --- |
 | **Decoder-only architecture** (this chapter) | The GPT-style causal block stack that generates tokens left-to-right without a separate encoder or cross-attention. |
 | **Decode phase** (inference serving) | Generating output tokens `2..N` one token at a time after prefill finishes (measured by TPOT). |
-| **`tokenizer.decode(ids)`** (tokenization) | A lookup function that converts integer token IDs back into readable text. |
+| **`tokenizer.decode(ids)`** (tokenization) | Converts integer token IDs back into readable text (joining token pieces and UTF-8 bytes). |
 
 We already know the operations inside our blocks. For this reading, the new idea is how those operations are arranged into different model families; [Chapter 3](03-coding-attention-mechanisms.md) develops attention in detail.
 
@@ -261,11 +261,11 @@ GPT-3's training corpus was never released publicly, so open-weight LLMs rely on
 | v1.7 | 4.5 TB | Default release when checked |
 | v1.6 sample | 16.4 GB | Roughly 10 billion tokens |
 
-Source: [official Dolma version table](https://huggingface.co/datasets/allenai/dolma#versions). These are compressed download sizes, not decompressed or tokenized storage requirements.
+Source: [official Dolma version table](https://huggingface.co/datasets/allenai/dolma#versions) (checked October 2026). These are compressed download sizes, not decompressed or tokenized storage requirements.
 
 ### The encouraging part: reuse pretrained weights
 
-Multi-terabyte corpora like Dolma show why pretraining from scratch is so expensive, which brings us to §1.5's practical takeaway: we do not need to repeat enormous pretraining runs for every application. Available pretrained models can be adapted to particular tasks using much smaller task-specific datasets (as we do with GPT-2 Medium in Chapters 6 and 7).
+Multi-terabyte corpora like Dolma show why pretraining from scratch is so expensive, which brings us to §1.5's practical takeaway: we do not need to repeat enormous pretraining runs for every application. Available pretrained models can be adapted to particular tasks using much smaller task-specific datasets (as we do with GPT-2 Small in Chapter 6 and GPT-2 Medium in Chapter 7).
 
 That differs from our preparation runs (character-logs and Cosmopedia), where we initialized weights randomly from scratch to expose how the pretraining mechanism works rather than to match the scale of the tables above.
 
