@@ -20,5 +20,7 @@
 *[DPO]: Direct Preference Optimization — preference fine-tuning method that trains directly on chosen vs. rejected response pairs.
 *[SFT]: Supervised Fine-Tuning — fine-tuning a pretrained LLM on labeled or worked instruction–response examples.
 *[BPE]: Byte-Pair Encoding — subword tokenization algorithm that iteratively merges frequent symbol pairs (used by GPT-2 and modern LLMs).
+*[BERT]: Bidirectional Encoder Representations from Transformers: encoder-only Transformer family pretrained with masked language modeling using both left and right context.
+*[GPT]: Generative Pretrained Transformer: decoder-only Transformer family pretrained to predict the next token left-to-right using causal self-attention.
 *[MPS]: Metal Performance Shaders — PyTorch's GPU acceleration backend on Apple Silicon Macs.
 *[SSE]: Server-Sent Events — HTTP streaming protocol used by OpenAI-compatible /v1/chat/completions endpoints to stream tokens incrementally.
