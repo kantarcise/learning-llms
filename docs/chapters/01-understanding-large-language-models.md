@@ -141,7 +141,7 @@ If you are used to **CNN image classifiers**, read a GPT-style LLM the exact sam
 
 ![Side-by-side comparison of the original two-stream encoder-decoder Transformer for translation versus a single-stream GPT-style decoder-only LLM.](../assets/chapter-01/encoder-decoder.svg)
 
-<figcaption markdown="span">Original companion diagram contrasting the 2017 encoder-decoder Transformer (left) with the single-stream GPT-style decoder-only architecture built in this book (right).</figcaption>
+<figcaption markdown="span">Original companion diagram contrasting the 2017 encoder-decoder Transformer (left) with the single-stream GPT-style decoder-only architecture built in this book (right). On the left, the decoder consults the encoded English sentence through cross-attention (the purple arrow). On the right, the English sentence is already in the prompt.</figcaption>
 </figure>
 
 ### The original translation model: two streams
@@ -180,11 +180,11 @@ The word **decode** gets overloaded in three different ways across LLM engineeri
 | **Decode phase** (inference serving) | Generating output tokens `2..N` one token at a time after prefill finishes (measured by TPOT). |
 | **`tokenizer.decode(ids)`** (tokenization) | Converts integer token IDs back into readable text (joining token pieces and UTF-8 bytes). |
 
-We already know the operations inside our blocks. For this reading, the new idea is how those operations are arranged into different model families; [Chapter 3](03-coding-attention-mechanisms.md) develops attention in detail.
+For now, trace how each model uses “Good morning” after generating “Guten”; [Chapter 3](03-coding-attention-mechanisms.md) explains the attention calculation.
 
 ### BERT-like versus GPT-like models
 
-Once you split the original 2017 Transformer into its two halves (encoder and decoder), two major model families emerged by keeping just **one** half each: **BERT** (*Bidirectional Encoder Representations from Transformers*) kept only the **encoder** stack, while **GPT** (*Generative Pretrained Transformer*) kept only the **decoder** stack.
+Two major model families grew out of the original 2017 Transformer: **BERT** (*Bidirectional Encoder Representations from Transformers*) uses an encoder stack in which each position can read both sides, while **GPT** (*Generative Pretrained Transformer*) uses a causal stack in which each position can read the sequence so far. Because the English prompt and the German reply share that single sequence, GPT needs no separate cross-attention step.
 
 A useful starting picture is “BERT fills masked tokens using both sides; GPT continues a prefix left-to-right.” These describe typical **pretraining objectives**, not a requirement that every later use contain a mask or an unfinished sentence.
 
