@@ -336,7 +336,7 @@ Run [the exercise script](https://github.com/kantarcise/learning-llms/blob/main/
 uv run --locked --group book python practice/chapter-02/exercise_2_1.py
 ```
 
-Verified output with **tiktoken 0.14.0**, encoding **gpt2**:
+Verified output with **tiktoken 0.14.0**, encoding **gpt2** (recorded assistant run):
 
 ```text
 Input: 'Akwirw ier'
@@ -405,7 +405,7 @@ for i in range(1, context_size + 1):
 
 [![Three input windows and their one-token-shifted target windows, using verified GPT-2 IDs for an original sentence.](../assets/chapter-02/sliding-window-batches.svg)](../assets/chapter-02/sliding-window-batches.svg)
 
-<figcaption markdown="span">Original companion illustration showing the input/target shift with verified GPT-2 token IDs. Open the SVG for a larger view.</figcaption>
+<figcaption markdown="span">Original companion illustration inspired by Figure 2.13 in Sebastian Raschka's *Build a Large Language Model (From Scratch)*, showing the input/target shift with verified GPT-2 token IDs. Open the SVG for a larger view.</figcaption>
 </figure>
 
 The diagram uses `Small models learn from text. We train them one batch at a time.` It displays decoded pieces alongside real IDs, but **the tensors themselves contain integers, not strings**. A leading-space marker makes otherwise invisible spaces visible.
@@ -509,7 +509,7 @@ Dropping an incomplete batch (`drop_last`) is separate from dropping an incomple
 
 ### Exercise 2.2 — window length, stride, and overlap
 
-The [author's reference solution](https://github.com/rasbt/LLMs-from-scratch/blob/main/ch02/01_main-chapter-code/exercise-solutions.ipynb) compares two sliding-window configurations on a token stream:
+The [author's reference solution](https://github.com/rasbt/LLMs-from-scratch/blob/main/ch02/01_main-chapter-code/exercise-solutions.ipynb) compares two sliding-window configurations on a token stream (guided illustrative walkthrough below; no independent run on *The Verdict* recorded):
 
 | Setting | First configuration | Second configuration |
 | --- | ---: | ---: |
