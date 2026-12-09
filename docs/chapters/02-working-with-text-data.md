@@ -1,22 +1,14 @@
 # Chapter 2 — Working with Text Data
 
-Status: Chapter 2 reading complete. Notes cover sections 2.1–2.8. Exercise 2.2 has a guided solution; no exercises are recorded as independently completed. The planned fresh-reader review of Chapters 1 and 2 on the published website is still pending.
-
-These notes follow Sebastian Raschka's *Build a Large Language Model (From Scratch)*, with explanations from our discussion and links to our experiments. See the [author's Chapter 2 code](https://github.com/rasbt/LLMs-from-scratch/tree/main/ch02).
-
-The chapter introduces text preparation, word and subword tokenization, byte pair encoding (BPE), sliding-window training examples, and the vectors supplied to a language model. These are the steps before the transformer blocks we explored during preparation.
-
-Section names and numbering follow [Manning’s published contents](https://www.manning.com/preview/build-a-large-language-model-from-scratch/chapter-3). Numbered headings are book sections; unnumbered headings contain our companion notes. Unwritten sections are placeholders, not completed reading.
+Notes on Chapter 2 of Sebastian Raschka's *Build a Large Language Model (From Scratch)*, covering text preparation, word and subword tokenization, byte pair encoding (BPE), sliding-window training examples, and the input embeddings fed into a Transformer. See the [author's Chapter 2 code](https://github.com/rasbt/LLMs-from-scratch/tree/main/ch02).
 
 ## 2.1 Understanding word embeddings
 
-Text stored in a computer is already digital. The additional problem is giving a neural network a numerical representation on which useful computations can be learned. Characters and token IDs identify categories; their arbitrary numeric IDs do not measure meaning.
-
-My earlier analogy was “digitizing something.” That captured the bridge from data to numbers, but it needs refining: **an embedding maps an input to a vector representation**, usually learned in the neural-network settings we are discussing. It is not analog-to-digital conversion. Audio samples and image pixels can already be numeric before an embedding model processes them.
+Text stored in a computer is already digital, so turning text into neural-network inputs is not analog-to-digital conversion. The real problem is that raw character or token IDs are arbitrary category labels: ID `12` does not mean a token is “larger” than ID `11` or similar in meaning to ID `13`. An **embedding** solves this by mapping each discrete token ID to a dense, learned numerical vector that a neural network can multiply, add, and adjust through backpropagation.
 
 ### Token IDs are addresses; embeddings are vectors
 
-Our character model makes the distinction concrete:
+Our [character-log model](../preparation/training-comparison.md) makes the distinction concrete:
 
 ```text
 Text character    Token ID       Looked-up vector
@@ -24,51 +16,27 @@ Text character    Token ID       Looked-up vector
                                   32 coordinates in total
 ```
 
-The vector values above are illustrative, not a checkpoint dump. ID 12 selects row 12 of the learned embedding table. It does not mean that `j` has a magnitude of twelve, or that the next ID represents a similar character.
+The vector values above are illustrative, not a checkpoint dump. ID `12` is simply the row index in the model's learned embedding table: it selects row `12` without implying magnitude or similarity to neighboring IDs.
 
-The table begins randomly initialized and is updated through training. Looking up a row during a forward pass does not itself update it. Subsequent transformer blocks produce contextual representations from these starting vectors.
+The table starts randomly initialized and is updated during training. Looking up a row during a forward pass does not modify it; later transformer blocks turn these starting vectors into contextual representations.
 
-**Vocabulary size tells us how many rows. Width tells us how many coordinates per row.** Our [character-log model](../preparation/training-comparison.md) has 25 rows and 32 coordinates per row. The [Cosmopedia model](../preparation/cosmopedia.md) has 49,152 rows and 256 coordinates per row.
+**Vocabulary size tells us how many rows; vector width tells us how many coordinates per row** (see the visual table in the [Learning Glossary](../preparation/glossary.md#embedding-and-vector-width)). Here *vocabulary* means the full set of distinct tokens the tokenizer recognizes (built in §2.2–2.3), and *width* is the chosen length of each token vector. Our [character-log model](../preparation/training-comparison.md) has 25 rows and width 32; our [Cosmopedia model](../preparation/cosmopedia.md) has 49,152 rows and width 256.
 
-### Does every model need a separate embedding model?
+No separate embedding service or pretrained embedding model is needed for a GPT-style LLM: its `nn.Embedding` layer lives inside the model and trains end-to-end with the rest of the weights.
 
-No separate service or pretrained embedding model was needed for either of our language models. Their `nn.Embedding` layers are part of the models themselves and are trained with the rest of the parameters. Reusing a tokenizer in Cosmopedia did not import pretrained embedding weights.
+!!! tip "Tangent: LLM token embeddings vs. external embedding models and RAG"
+    In applied AI you will also hear about **external text-embedding models** (used in search and **RAG**, Retrieval-Augmented Generation). Those serve a different job from a GPT model's internal `nn.Embedding` table:
 
-An external text-embedding model serves a different use case: it can turn a whole query or passage into a vector for comparison and retrieval. An image or audio encoder can likewise produce learned representations from its own input format. Some multimodal systems train representations into a shared space, so different data types do not necessarily require unrelated, separately deployed models.
+    - **Inside a GPT-style LLM:** one embedding vector represents a **single token** (`j` or `" world"`), which transformer blocks turn into contextual token vectors to predict the next token.
+    - **External embedding models (for RAG / search):** an encoder processes a whole **sentence, passage, or document** into one vector so a retrieval system can find relevant passages and paste them into the LLM's prompt (`Question → retrieve passages → LLM generates answer`).
 
-Not every machine-learning system uses learned dense embeddings. A system might use hand-designed numeric features or sparse word counts. The key distinction here is between an embedding layer inside a language model and a model whose output is an embedding for another application.
-
-### Words, sentences, passages, and documents
-
-The represented unit matters:
-
-| Representation | What one vector represents | Example use |
-| --- | --- | --- |
-| Token embedding | One vocabulary entry, such as a character or subword | Starting representation inside our GPT-like models |
-| Contextual token representation | One position after processing surrounding accessible context | Next-token prediction |
-| Sentence or passage embedding | A span of text | Comparing a query with candidate passages |
-| Document embedding | A document, within the embedding model's input limits | Document similarity or retrieval |
-
-A sentence embedding is not simply the token ID of a longer string. An encoder processes the text and produces a representation, for example through pooling. Long documents may need splitting into passages rather than squeezing everything into one vector. Similarity is useful only to the extent that the representation and its training objective support the comparison.
-
-### A brief RAG connection
-
-I wondered whether retrieval-augmented generation had faded along with the hype. There is concrete evidence of continued use: [Claude's project documentation](https://support.claude.com/en/articles/11473015-retrieval-augmented-generation-rag-for-projects) describes RAG for project knowledge, and [Anthropic's context-engineering article](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents) discusses retrieval as part of selecting useful model context. These examples establish ongoing use, not an industry-wide adoption trend.
-
-```text
-Question → retrieve relevant passages → give passages + question to the LLM
-                                     → generate an answer using that context
-```
-
-Embedding similarity is one retrieval method. Keyword search and hybrid approaches can also supply passages. Retrieving text does not update the language model's weights. A larger context window may let us include more material directly, but does not automatically eliminate the value of selecting relevant material from a large or changing collection.
-
-For this chapter, the useful distinction is **token vectors inside the LLM versus passage vectors used to find context for it**. Building a RAG system can wait.
+    Retrieving passages supplies extra prompt context without updating the LLM's weights. See [Claude's RAG for projects](https://support.claude.com/en/articles/11473015-retrieval-augmented-generation-rag-for-projects) and [Anthropic's context-engineering notes](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents) for real-world usage.
 
 ### Word2Vec and embedding width
 
-[Word2Vec](https://arxiv.org/abs/1301.3781) introduced efficient ways to learn word vectors from relationships between words and their surrounding context. Its common formulations include predicting a word from its context and predicting context words from a word. A conventional Word2Vec table gives a word a fixed vector; a transformer can produce different contextual representations for that word in different sentences.
+[Word2Vec](https://arxiv.org/abs/1301.3781) introduced efficient ways to learn word vectors from relationships between words and their surrounding context (predicting a word from its neighbors, or neighbors from a word). A conventional Word2Vec table gives each word one fixed vector, whereas a Transformer produces different contextual representations for the same word in different sentences.
 
-Yes, the dimensionality discussed here connects directly to our earlier questions about vector width. More coordinates can give a representation more capacity, but do not guarantee better results. Training data, objective, model design, and compute budget matter too. Individual coordinates are not normally assigned human-readable meanings.
+The embedding **dimensionality** in the book is the same concept as **vector width** above. More coordinates give a representation more capacity, though data, objective, architecture, and compute budget matter too (and individual coordinates do not have fixed human-readable meanings).
 
 For a vocabulary of 25 entries:
 
@@ -81,111 +49,73 @@ Changing width has consequences beyond the embedding table. A square attention p
 
 ## 2.2 Tokenizing text
 
-The examples below follow the [author's section 2.2 notebook](https://github.com/rasbt/LLMs-from-scratch/blob/cdbd33e6d57a71e20ea31434841095fac50cecd8/ch02/01_main-chapter-code/ch02.ipynb), with our explanations alongside them.
+The examples below follow the [author's section 2.2 notebook](https://github.com/rasbt/LLMs-from-scratch/blob/cdbd33e6d57a71e20ea31434841095fac50cecd8/ch02/01_main-chapter-code/ch02.ipynb).
 
-### Why do we need this step?
+### Why do we need tokenization?
 
-I am still looking for the complete reasoning behind tokenization. “The model needs numbers” explains part of it, but does not explain why we split the text into these particular pieces.
+A **token** is the smallest unit of work an LLM processes: a single character, word, subword piece, or byte chunk (see [Token in the glossary](../preparation/glossary.md#token-vocabulary-and-encoding)).
 
-Our model consumes a sequence of vocabulary IDs and returns a score for each possible next ID. We therefore need a consistent rule for **what counts as one position and one prediction unit**. Tokenization supplies that rule. Later, mapping tokens to IDs makes them usable as lookup addresses; embedding lookup supplies learned vectors.
+Because a language model consumes a sequence of vocabulary IDs and scores every possible next ID, we need a consistent rule for **what counts as one position and one prediction unit**. **Tokenization** supplies that rule. Once text is split into token pieces, mapping them to integer IDs turns each piece into a lookup address for the embedding table:
 
 ```text
 Text → token pieces → integer IDs → embedding vectors → transformer
        this section   section 2.3    section 2.7
 ```
 
-Characters, bytes, words, and subwords are different choices of unit. Character-level input worked in our first experiment; splitting into whole words is not a requirement of every LLM. The book's regex tokenizer is a small, inspectable starting point. BPE in section 2.5 introduces another way to choose pieces, with different tradeoffs in sequence length, vocabulary size, and handling unfamiliar words.
+Characters, bytes, words, and subwords are different choices of unit. Character-level input worked in our first experiment; this section builds a small, inspectable regex word splitter as a stepping stone before BPE in section 2.5.
 
-### Read a story into a Python string
+### Building a first regex tokenizer on *The Verdict*
 
-The sample is Edith Wharton's *The Verdict*, available as [`the-verdict.txt` in the official repository](https://github.com/rasbt/LLMs-from-scratch/blob/cdbd33e6d57a71e20ea31434841095fac50cecd8/ch02/01_main-chapter-code/the-verdict.txt). Once that file is present in the working directory, the reading step is ordinary Python:
+Start by reading Edith Wharton's short story [`the-verdict.txt`](https://github.com/rasbt/LLMs-from-scratch/blob/cdbd33e6d57a71e20ea31434841095fac50cecd8/ch02/01_main-chapter-code/the-verdict.txt) into a Python string:
 
 ```python
 with open("the-verdict.txt", "r", encoding="utf-8") as f:
     raw_text = f.read()
 
-print(len(raw_text))
+print(len(raw_text))  # 20,479 Python string characters
 print(raw_text[:99])
 ```
 
-The checked file contains **20,479 Python string characters**, not 20,479 tokens or necessarily 20,479 bytes. UTF-8 decoding creates the string; it is not the model's tokenizer. No embeddings or model calculations have happened yet.
-
-The upstream notebook also includes download code. Its current downloader may differ from the printed book; the reading and splitting examples here follow the linked revision without adding a dependency to our project.
-
-### Start with whitespace, then handle punctuation
+UTF-8 decoding creates a 20,479-character string, not tokens or embeddings yet. Next, test a splitting rule on a short sentence before applying it to the whole story:
 
 ```python
 import re
 
-text = "Hello, world. This, is a test."
-result = re.split(r'(\s)', text)
-print(result)
-```
-
-```text
-['Hello,', ' ', 'world.', ' ', 'This,', ' ', 'is', ' ', 'a', ' ', 'test.']
-```
-
-`\s` matches a whitespace character, including spaces, tabs, and newlines. The parentheses form a capturing group: with `re.split`, that means the matched separators are included in the result. Punctuation is still attached to words, so the next version splits on commas and periods too:
-
-```python
-result = re.split(r'([,.]|\s)', text)
-result = [item for item in result if item.strip()]
-```
-
-The character class `[,.]` matches either punctuation mark; `|` means “or.” Splitting can produce empty strings where separators meet or occur at an edge. `if item.strip()` filters out empty and whitespace-only strings. This version yields:
-
-```text
-['Hello', ',', 'world', '.', 'This', ',', 'is', 'a', 'test', '.']
-```
-
-### Expand the punctuation rule
-
-The author's next example keeps more punctuation as separate pieces:
-
-```python
 text = "Hello, world. Is this-- a test?"
+
+# Step 1: split on whitespace only (keeps punctuation attached to words)
+re.split(r"(\s)", text)
+# ['Hello,', ' ', 'world.', ' ', 'Is', ' ', 'this--', ' ', 'a', ' ', 'test?']
+
+# Step 2: split on punctuation, double hyphens, and whitespace, then drop blanks
 result = re.split(r'([,.:;?_!"()\']|--|\s)', text)
 result = [item.strip() for item in result if item.strip()]
-print(result)
+# ['Hello', ',', 'world', '.', 'Is', 'this', '--', 'a', 'test', '?']
 ```
 
-```text
-['Hello', ',', 'world', '.', 'Is', 'this', '--', 'a', 'test', '?']
-```
+Putting the pattern inside parentheses `(...)` creates a capturing group so `re.split` keeps matched punctuation in the output list, and the list comprehension drops empty and whitespace-only entries. (These punctuation pieces are ordinary text tokens, distinct from special control tokens like `<|endoftext|>` in section 2.4.)
 
-The rule matches one listed punctuation character, a double hyphen, or a whitespace character. Because the alternatives are inside a capturing group, punctuation survives the split; the following comprehension removes whitespace and empty pieces.
-
-These punctuation pieces are different from **special model-control tokens**, such as an end-of-text marker. Section 2.4 introduces those. This regex is also not an exhaustive tokenizer for every language or punctuation mark.
-
-### Why preserve capitalization? What about whitespace?
-
-Lowercasing would erase distinctions we may want the model to learn. For example, `May` can be a name or month, while `may` can express possibility. Capitals also carry clues about sentence boundaries and the output formatting we want. We leave the case intact rather than collapsing these forms before training.
-
-Whitespace is a separate decision. In this exercise we remove it, simplifying the token list. The cost is that exact original formatting is no longer recoverable from those pieces alone. For example, `a b` and `a\n\nb` yield the same pieces despite different layout. Indentation in Python is an especially concrete reason whitespace can matter.
-
-A tokenizer can preserve spaces directly or include them within larger tokens; it does not need one separate token for every space. The choice depends on the application and representation. Our character-log experiment retained spaces and newlines as characters, while this teaching example deliberately discards whitespace.
-
-### Apply the same rule to the story
+Applying the exact same two lines to `raw_text` splits the entire story:
 
 ```python
 preprocessed = re.split(r'([,.:;?_!"()\']|--|\s)', raw_text)
 preprocessed = [item.strip() for item in preprocessed if item.strip()]
 
 print(preprocessed[:10])
+# ['I', 'HAD', 'always', 'thought', 'Jack', 'Gisburn', 'rather', 'a', 'cheap', 'genius']
 print(len(preprocessed))
+# 4690
 ```
 
-```text
-['I', 'HAD', 'always', 'thought', 'Jack', 'Gisburn', 'rather', 'a', 'cheap', 'genius']
-4690
-```
+Splitting the story produces **4,690 token occurrences** (the sequence length, counting repeated words every time they appear, not the unique vocabulary size). We still have a list of strings; integer IDs come next in section 2.3.
 
-The assistant reproduced **4,690 token occurrences** using the linked story revision. That is the sequence length after this split, not the number of unique vocabulary entries. Repeated words count repeatedly. We have a list of strings; integer IDs, embedding vectors, and training windows are still later steps.
+!!! note "Design choices: capitalization and whitespace"
+    - **Why keep capitalization?** Lowercasing erases useful distinctions (`May` as a name or month vs. `may` for possibility) and sentence-start clues, so we leave case intact.
+    - **Why drop whitespace here (and when not to)?** Stripping spaces simplifies this teaching tokenizer, at the cost of losing exact layout (`a b` and `a\n\nb` produce the same tokens). For code (like Python indentation) or exact text reconstruction, production tokenizers such as BPE preserve whitespace inside tokens rather than discarding it.
 
 ## 2.3 Converting tokens into token IDs
 
-`vocab` is a mapping from token strings to integer IDs: we look up a token to get its ID. That is the same bridge our character experiment built with its 25 distinct characters.
+A **vocabulary** (stored in Python as a dictionary named `vocab`) is the complete lookup table mapping every distinct token string to a unique integer ID: look up a token string to get its ID. That is the same bridge our character experiment built with its 25 distinct characters.
 
 ### Build a vocabulary without rearranging the input
 
@@ -276,17 +206,17 @@ The lookup fails because this vocabulary has no `cat` entry and V1 has no fallba
 
     **UTF-8 encoding plus coverage of all 256 byte values** provides a route to represent any valid Unicode text. UTF-8 alone does not solve a missing-vocabulary problem. Common byte sequences can be combined into larger tokens for efficiency. Decoding joins the token's byte pieces back together before interpreting the bytes as UTF-8 text.
 
-    This is a preview, not a rule about every tokenizer. Being able to encode a language does not guarantee that the model understands it well—or represents it with few tokens. Section 2.5 will develop BPE in more detail.
+    This is a preview, not a rule about every tokenizer. Being able to encode a language does not guarantee that the model understands it well, or represents it with few tokens. Section 2.5 develops BPE in more detail.
 
 We can leave the detailed algorithms for the next sections: **2.4 introduces special tokens**, including an unknown-token approach, and **2.5 introduces BPE**. The immediate lesson is why the simple whole-piece lookup needs an explicit policy for missing entries.
 
 ## 2.4 Adding special context tokens
 
-The author adds two reserved entries to the vocabulary: `<|unk|>` for an unknown piece and `<|endoftext|>` for a text boundary. The original 1,130 entries plus these two give **1,132 entries**.
+To handle unfamiliar words and document boundaries, the book adds two reserved entries to the vocabulary: `<|unk|>` for an unknown piece and `<|endoftext|>` for a text boundary. Adding these two to the 1,130 story tokens gives **1,132 entries**.
 
-The spellings are human-readable labels for dedicated IDs. In this simple tokenizer, the regex leaves these particular strings intact when used as separated pieces; the strings do not acquire special behavior merely because they contain angle brackets.
+These spellings are simply human-readable labels for dedicated integer IDs; the angle brackets carry no magic meaning by themselves.
 
-### Extend the vocabulary, then handle unknown pieces
+### Extending the vocabulary: `SimpleTokenizerV2`
 
 Following the [author's section 2.4 code](https://github.com/rasbt/LLMs-from-scratch/blob/cdbd33e6d57a71e20ea31434841095fac50cecd8/ch02/01_main-chapter-code/ch02.ipynb):
 
@@ -295,12 +225,12 @@ all_tokens = sorted(set(preprocessed))
 all_tokens.extend(["<|endoftext|>", "<|unk|>"])
 vocab = {token: token_id for token_id, token in enumerate(all_tokens)}
 
-print(len(vocab))             # 1132
+print(len(vocab))              # 1132
 print(vocab["<|endoftext|>"])  # 1130
 print(vocab["<|unk|>"])        # 1131
 ```
 
-These IDs apply to the story vocabulary in this example, not every tokenizer. A typed adaptation of the author's second version follows. V1 remains above for comparison; a second class is helpful pedagogically, but not required by Python. We could instead modify the original class or make the fallback configurable.
+A typed adaptation of `SimpleTokenizerV2` replaces missing words with `<|unk|>` instead of raising `KeyError` (and extends the decode cleanup to colons and semicolons):
 
 ```python title="SimpleTokenizerV2 — unknown-token fallback"
 class SimpleTokenizerV2:
@@ -324,70 +254,52 @@ class SimpleTokenizerV2:
         return re.sub(r'\s+([,.:;?!"()\'])', r'\1', text)
 ```
 
-This uses `re` imported in the previous section. V2's decoding cleanup also includes colons and semicolons, as in the author's code. The principal change is that an unknown input piece now maps to a reserved ID instead of raising `KeyError`.
-
-### Does the unknown token learn? What happens to evaluation?
-
-Yes, **if a model uses this vocabulary, the unknown token has an embedding row like any other entry**. When it appears in training inputs, gradients can update that row through the model's loss. Adding the entry to a tokenizer alone does not train it. Because this example builds its vocabulary from all the story's pieces, encoding that same story produces no unknown input pieces; their meaningful use would require a training setup that actually includes them. Output-projection parameters can still receive gradients through the vocabulary softmax even when a token is not the correct target.
-
-My concern was that this might hurt benchmarks. The issue is the information we discard:
-
-```text
-"I saw a zebra" → "I saw a <|unk|>"
-"I saw a comet" → "I saw a <|unk|>"
-```
-
-Assume both final words are missing from this illustrative vocabulary. The model gets the same input IDs for two different meanings. It can learn how an unspecified word behaves in context, but cannot recover which spelling was removed from those IDs alone.
-
-Task accuracy can suffer. However, token-level loss need not increase: if several different target words are all replaced by the same unknown ID, predicting that shared target can be easier. A lower loss on that transformed task does not prove better prediction of the original text. Compare evaluations under the same tokenizer and target rules, and report how often unknowns occur. This is a reason to improve token coverage, not merely add more unknown-token training.
-
-### End-of-text marks a boundary, not an attention barrier
-
-The author joins two sample texts using the marker:
+Joining two sample sentences with `<|endoftext|>` shows both new tokens in action:
 
 ```python
 tokenizer = SimpleTokenizerV2(vocab)
 text1 = "Hello, do you like tea?"
 text2 = "In the sunlit terraces of the palace."
 text = " <|endoftext|> ".join((text1, text2))
-ids = tokenizer.encode(text)
-print(tokenizer.decode(ids))
+print(tokenizer.decode(tokenizer.encode(text)))
+# <|unk|>, do you like tea? <|endoftext|> In the sunlit terraces of the <|unk|>.
 ```
 
-The assistant verified this output against the pinned story vocabulary:
+Both `Hello` and `palace` are missing from the story vocabulary, so both collapse into `<|unk|>` and their original spellings are lost.
 
-```text
-<|unk|>, do you like tea? <|endoftext|> In the sunlit terraces of the <|unk|>.
-```
+Notice what `<|endoftext|>` actually does: it tells the model that one text ended and another began, and during generation the serving loop can stop when the model emits that ID. **By itself, `<|endoftext|>` does not block attention across the boundary**; preventing cross-document attention requires explicit attention masking or keeping documents in separate sequences.
 
-`Hello` and `palace` are missing from this vocabulary. Both become the same unknown token; decoding cannot recover their original spellings.
+!!! note "Does `<|unk|>` learn, and why does it hurt quality?"
+    Yes: `<|unk|>` has a normal trainable row in `nn.Embedding`, updated whenever it appears in training inputs. The problem is information loss:
 
-The marker tells the model there is an explicit boundary between source texts. With suitable training, it can learn that a new document follows rather than a continuation of the same sentence. **The marker alone does not prevent attention across that boundary.** Preventing cross-document attention requires a masking or sequence-separation choice.
+    ```text
+    "I saw a zebra" → "I saw a <|unk|>"
+    "I saw a comet" → "I saw a <|unk|>"
+    ```
 
-During generation, an application can stop when the model emits its configured end token. That stopping rule belongs to the generation loop; the token does not halt Python by itself. The name also does not guarantee that the adjacent documents are semantically unrelated—only that a boundary was inserted.
+    When both `zebra` and `comet` map to the same ID, the model cannot tell them apart. Worse, collapsing many rare words into one `<|unk|>` target can artificially *lower* token cross-entropy while hurting real task accuracy. Always compare models under the same tokenizer and report unknown rates.
 
-### Beginning, end, and padding tokens
+### Common special tokens (BOS, EOS, PAD)
+
+Different LLMs reserve different special tokens depending on their training pipeline:
 
 | Role | Purpose | What it does not mean |
 | --- | --- | --- |
-| Beginning of sequence (BOS) | Mark where a sequence starts | Every model must use a distinct BOS ID |
-| End of sequence/text (EOS/EOT) | Mark a boundary; potentially act as a generation stop signal | Automatically block attention across documents |
-| Padding (PAD) | Fill unused positions so variable-length examples can form a rectangular batch | Represent spaces or indentation in the source |
+| Beginning of sequence (`BOS`) | Mark where a sequence starts | Every model must use a distinct BOS ID |
+| End of sequence / text (`EOS` / `EOT`) | Mark a boundary; act as a stop signal in generation | Automatically block attention across documents |
+| Padding (`PAD`) | Fill unused slots so variable-length examples form a rectangular batch | Represent spaces or source-code indentation |
 
-These roles remain relevant, but the exact tokens and conventions depend on the model and training pipeline. Interpret the book's “only end-of-text” discussion in its GPT-2 context, rather than as a rule for every GPT-like or chat model. The [GPT-2 tokenizer configuration](https://huggingface.co/openai-community/gpt2/blob/main/tokenizer_config.json) is a concrete reference; [Transformers' padding documentation](https://huggingface.co/docs/transformers/main/pad_truncation) explains batching options. Equal-length windows or packing can avoid needing padding for a particular batch.
+GPT-2 uses only `<|endoftext|>` (see the [GPT-2 tokenizer config](https://huggingface.co/openai-community/gpt2/blob/main/tokenizer_config.json)), while modern chat models add turn markers (covered in [Chapter 7](07-finetuning-to-follow-instructions.md)).
 
-### Padding is not Python indentation
+!!! note "Batch padding vs. source-code indentation"
+    ```text
+    Example A: [word, word, word, EOS]
+    Example B: [word, EOS,  PAD,  PAD]
+    ```
 
-```text
-Example A: [word, word, word, EOS]
-Example B: [word, EOS,  PAD,  PAD]
-```
+    `PAD` only fills unused array positions so shorter examples can share a rectangular tensor with longer ones. Meaningful whitespace (such as Python indentation) is real input content, not disposable padding. During training, padded target positions are excluded from the loss with `ignore_index=-100` (a PyTorch loss sentinel, not a vocabulary ID), as used in our [Cosmopedia experiment](../preparation/cosmopedia.md) and [Chapter 7](07-finetuning-to-follow-instructions.md#73-organizing-data-into-training-batches).
 
-These are schematic token labels. PAD fills missing array positions; source-code indentation is actual input content whose spaces or tabs may affect program meaning. We should preserve meaningful indentation through tokenization rather than treat it as disposable batch padding.
-
-Padding targets are normally excluded from the loss, and attention handling must ensure real predictions do not consume padding as content. This is not the same as the causal mask that hides future positions. Our [Cosmopedia experiment](../preparation/cosmopedia.md) already excludes padded targets using `ignore_index=-100`. Here `-100` is a loss-ignore sentinel, not a vocabulary ID or embedding row. Its padding is on the right, so the causal mask keeps real positions from attending to that later padding.
-
-The unknown token gives V2 a defined fallback, but loses the original missing text. Next, **2.5 Byte pair encoding** explains a more flexible representation. In byte-based BPE, complete byte coverage is what lets unfamiliar Unicode text be represented without a whole-word unknown token; the name BPE alone does not guarantee that property for every tokenizer implementation.
+`<|unk|>` gives `SimpleTokenizerV2` a clean fallback, but it discards unfamiliar words. Next, **section 2.5** introduces **byte pair encoding (BPE)**, which avoids unknown words by breaking unfamiliar text down into smaller subword and byte pieces.
 
 ## 2.5 Byte pair encoding
 
@@ -418,17 +330,13 @@ The permission is explicit because special strings can have control meaning; ord
 
 ### Exercise 2.1: inspect each piece
 
-Sezai supplied the exact text and expected IDs. The assistant implemented and ran [the exercise script](https://github.com/kantarcise/learning-llms/blob/main/practice/chapter-02/exercise_2_1.py) on October 17, 2026. This records that run, not an independent user execution.
-
-From the repository root:
+Run [the exercise script](https://github.com/kantarcise/learning-llms/blob/main/practice/chapter-02/exercise_2_1.py) from the repository root (`tiktoken` is pinned in the `book` group of `pyproject.toml`; no model weights or API key are needed):
 
 ```bash
 uv run --locked --group book python practice/chapter-02/exercise_2_1.py
 ```
 
-`tiktoken` is declared in the `book` dependency group in `pyproject.toml`; `uv.lock` pins the resolved version. There is no additional requirements file. The first use may download tokenizer vocabulary data into tiktoken's cache; it does not download model weights or require an API key.
-
-Verified with **tiktoken 0.14.0**, encoding **gpt2**:
+Verified output with **tiktoken 0.14.0**, encoding **gpt2**:
 
 ```text
 Input: 'Akwirw ier'
@@ -446,35 +354,26 @@ Exact round trip: True
 End-of-text IDs: [50256]
 ```
 
-The repeated `w` uses the same ID. The space is retained as its own token here; that does not mean every space in every text becomes a separate token. The tokenizer can represent this string without a whole-word entry or `<|unk|>`.
+Notice that the repeated `w` reuses ID `86`, the space stays intact as ID `220`, and the unfamiliar string round-trips cleanly without any `<|unk|>` token.
 
-To inspect pieces yourself:
+To inspect individual pieces yourself:
 
 ```python
 for token_id in ids:
     print(token_id, tokenizer.decode_single_token_bytes(token_id))
 ```
 
-Raw bytes matter because a token can contain only part of a multibyte UTF-8 character. Decoding each token independently is safe for this ASCII example, but can display replacement characters for other inputs. Decode the complete ID sequence to reconstruct the text.
+Inspecting raw bytes matters because a single token can hold only part of a multibyte UTF-8 character; always decode the full ID sequence to reconstruct arbitrary Unicode text safely.
 
-### What does BPE learn, and when?
+### How BPE works: two separate phases
 
-There are two separate phases:
+1. **Build the tokenizer (once, before model training):** start from base units (for byte-level BPE, all 256 byte values), count adjacent pairs across a corpus, merge the most frequent pair into a new vocabulary entry, and repeat up to a target vocabulary size (e.g., `50,257` for GPT-2). No gradient descent or backpropagation is involved here.
+2. **Use the tokenizer (fixed during training and inference):** apply those saved merge rules to new text. Encoding never recounts corpus frequencies or modifies the vocabulary.
 
-1. **Build the tokenizer:** start with basic units, count adjacent pairs in training text, merge a frequent pair into a new unit, update counts, and repeat. This produces a vocabulary and an ordered set of merge rules. For byte-level BPE, the basic coverage comes from the 256 byte values, rather than a list of every Unicode character.
-2. **Use the tokenizer:** apply those already-established rules to new text. Encoding our exercise does not recount frequencies across the training corpus or enlarge the vocabulary.
+See the [tiktoken educational implementation](https://github.com/openai/tiktoken/blob/main/tiktoken/_educational.py) for a concise reference of the merge loop.
 
-The book's character-pair example gives intuition: a recurring adjacent `d` and `e` can become `de`. The resulting units need not be meaningful words. Actual choices depend on pair counts, previous merges, preprocessing boundaries, and stopping settings. A target vocabulary size or merge budget is common; a minimum-frequency cutoff can also be used, but a cutoff alone does not describe every BPE implementation. The [tiktoken educational implementation](https://github.com/openai/tiktoken/blob/main/tiktoken/_educational.py) illustrates repeated pair selection up to a target vocabulary size.
-
-No gradient descent is involved in this merge-learning procedure. Training token embeddings is a different process that happens when training the language model.
-
-### Why maintain an open-source tokenizer?
-
-My question was whether tokenization is just a single class with little left to improve. The small API hides substantial implementation and compatibility work. OpenAI publishes tiktoken, with contributions credited in its repository. Its [changelog](https://github.com/openai/tiktoken/blob/main/CHANGELOG.md) records improvements such as faster processing, fixes for unusual inputs, new model-to-encoding mappings, special-token handling, and support for additional Python versions and platforms.
-
-Open code lets us inspect how IDs are assigned, reproduce tokenization locally, report bugs, and reuse a tested implementation instead of maintaining our own. It also makes the byte-handling explanation inspectable. This does not make an associated model's weights or training data open-source.
-
-The stable contract matters: improving library speed or packaging should not silently change GPT-2's established token IDs. Choosing a different encoding is a separate decision and must remain compatible with the model.
+!!! tip "Why libraries like `tiktoken` are actively maintained in open source"
+    A tiny `encode`/`decode` API hides real engineering work: Rust speed optimizations, edge-case regex and UTF-8 handling, new model encodings, and strict ID stability (faster library releases must never silently change GPT-2's established token IDs). See the [tiktoken changelog](https://github.com/openai/tiktoken/blob/main/CHANGELOG.md).
 
 ## 2.6 Data sampling with a sliding window
 
@@ -506,7 +405,7 @@ for i in range(1, context_size + 1):
 
 [![Three input windows and their one-token-shifted target windows, using verified GPT-2 IDs for an original sentence.](../assets/chapter-02/sliding-window-batches.svg)](../assets/chapter-02/sliding-window-batches.svg)
 
-<figcaption markdown="span">Original companion illustration inspired by the input/target relationship in the book's Figure 2.13, which Sezai supplied as a reference. The text, layout, and annotations are our own. Token IDs were checked with tiktoken's GPT-2 encoding. Open the SVG for a larger view; the reference photo is not committed.</figcaption>
+<figcaption markdown="span">Original companion illustration showing the input/target shift with verified GPT-2 token IDs. Open the SVG for a larger view.</figcaption>
 </figure>
 
 The diagram uses `Small models learn from text. We train them one batch at a time.` It displays decoded pieces alongside real IDs, but **the tensors themselves contain integers, not strings**. A leading-space marker makes otherwise invisible spaces visible.
@@ -572,75 +471,45 @@ class GPTDatasetV1(Dataset):
 
 Precomputing everything keeps the teaching code easy to inspect, but stores the windows in memory, potentially duplicating overlapping tokens. It is not a claim that this is the best data pipeline for a large corpus. A different implementation could store one token stream and slice on demand.
 
-### Dataset versus DataLoader—and whether to visit the appendix
+### `Dataset` versus `DataLoader`
 
-For now, we can continue here. The only distinction needed for the next step is:
+PyTorch separates storing examples from batching them:
 
 | Component | Responsibility | Shape in our diagram |
 | --- | --- | --- |
 | `Dataset` | Store or construct examples and return one pair by index | `[4]`, `[4]` |
 | `DataLoader` | Choose examples and collate them into batches | `[3,4]`, `[3,4]` |
 
-The default collating behavior stacks corresponding tensors: inputs together, targets together. The loader can also shuffle example order and use workers; it does not shuffle token order inside an example or perform model training.
+The default collating behavior stacks corresponding tensors: inputs together, targets together. The loader can also shuffle example order and use worker processes; it never shuffles token order inside an example. (See Appendix A.6 in the book for a deeper PyTorch `DataLoader` reference.)
 
-If these protocols still feel unfamiliar after tracing one batch, the book's Appendix A.6 on data loaders is a focused reference. There is no need to complete the entire PyTorch appendix before continuing this section.
+### What the loader settings control
 
-### What do the loader helper's settings control?
-
-We did use these choices in our experiments; some were defaults or fixed in the dataset code rather than exposed as command-line options. The book's helper assembles two objects: `max_length` and `stride` configure `GPTDatasetV1`; the remaining settings configure PyTorch's `DataLoader`.
+`max_length` and `stride` configure `GPTDatasetV1`; the remaining four arguments configure PyTorch's `DataLoader`:
 
 | Setting | Meaning | Concrete example |
 | --- | --- | --- |
 | `batch_size` | Number of examples collected into one batch | 8 windows of length 4 give inputs and targets of shape `[8,4]` |
 | `max_length` | Number of input token positions in each window | 4 input IDs and 4 shifted target IDs; requires 5 source IDs |
 | `stride` | Distance between consecutive window starts | Stride 1 starts at 0, 1, 2; stride 4 starts at 0, 4, 8 |
-| `shuffle` | Randomize example order when iterating | Does not reorder tokens within an example or separate inputs from their targets |
+| `shuffle` | Randomize example order when iterating | Does not reorder tokens within an example or separate inputs from targets |
 | `drop_last` | Discard the final incomplete batch if true | 10 examples with batch size 4 give batches 4, 4, 2 when false; only 4, 4 when true |
-| `num_workers` | Number of worker processes loading examples | 0 loads in the main process; it is not the number of GPU cores or training threads |
+| `num_workers` | Number of worker processes loading examples | 0 loads in the main process (not GPU cores or training threads) |
 
-Dropping an incomplete batch is separate from dropping an incomplete token window in the dataset constructor. Window length is also separate from embedding width: `[8,4]` token IDs become `[8,4,D]` after lookup, with `D` coordinates per token. A window must fit the model's supported context length, but choosing a shorter window does not change its embedding width.
+Dropping an incomplete batch (`drop_last`) is separate from dropping an incomplete trailing window in `GPTDatasetV1`. Window length is also independent of embedding width: `[8,4]` token IDs become `[8,4,D]` after lookup.
 
-### Where these choices appeared in our experiments
-
-The [character-log training code](https://github.com/kantarcise/learning-llms/blob/main/experiments/character-logs/train.py) uses the same PyTorch loader:
-
-```python
-training = DataLoader(train_data, batch_size=args.batch_size, shuffle=True)
-```
-
-Our recorded runs used `batch_size=16`. The [CharacterWindows dataset](https://github.com/kantarcise/learning-llms/blob/main/experiments/character-logs/data.py) used 24-character windows and advanced by one character, equivalent to stride 1. The omitted loader arguments kept PyTorch's defaults: `drop_last=False` and `num_workers=0`. Evaluation loaders did not shuffle.
-
-There were 276 training windows: 17 batches of 16 plus a final batch of 4, or **18 updates per epoch**. Full batches had input/target shapes `[16,24]`; the final batch had `[4,24]`. The printed `[2,8]` inspection fixture was not the actual training batch configuration.
-
-Cosmopedia made the same broad choices through a different implementation. Its [preparation code](https://github.com/kantarcise/learning-llms/blob/main/experiments/cosmopedia/prepare.py) built windows within each document, with length 256 and starts 256 positions apart. It padded short final windows on the right and ignored padded targets in loss.
-
-Its [training loop](https://github.com/kantarcise/learning-llms/blob/main/experiments/cosmopedia/train.py) selected rows directly from prepared tensors:
-
-```python
-selected = torch.randint(
-    len(training["inputs"]), (args.batch_size,), generator=sampling
-)
-x = training["inputs"][selected].to(device)
-y = training["targets"][selected].to(device)
-```
-
-Our run used four rows per step, giving `[4,256]` inputs and targets. This is sampling **with replacement**, so a window can be selected repeatedly, even within one batch. It is not equivalent to a shuffled once-per-epoch pass through all windows. There is no `DataLoader` here, no loader workers, and no final training batch to drop: each requested step samples four rows. Fixed validation windows are evaluated in slices, retaining any final smaller slice.
-
-| Choice in recorded runs | Character Logs | Cosmopedia |
-| --- | --- | --- |
-| Batching | PyTorch `DataLoader` | Direct indexing of prepared tensors |
-| Examples per full training batch | 16 | 4 |
-| Input positions per example | 24 | 256 |
-| Window-start stride | 1 | 256 |
-| Training order | Shuffled pass through every window per epoch | Random draws with replacement per step |
-| Incomplete training batch | Kept | Not applicable to fixed-size random draws |
-| Loader worker processes | 0 | No `DataLoader` |
-
-We do not need to tune all six settings now. First follow one pair from `dataset[0]`, then see how the loader stacks several pairs; the rest describe how that process is scheduled.
+??? note "How our Character Logs and Cosmopedia experiments configured batching"
+    | Choice in recorded runs | [Character Logs](https://github.com/kantarcise/learning-llms/blob/main/experiments/character-logs/train.py) | [Cosmopedia](https://github.com/kantarcise/learning-llms/blob/main/experiments/cosmopedia/train.py) |
+    | --- | --- | --- |
+    | Batching | PyTorch `DataLoader` | Direct random indexing (`torch.randint`) on prepared tensors |
+    | Examples per full training batch | 16 (276 windows → 17 full + 1 batch of 4) | 4 (sampled with replacement per step) |
+    | Input positions per example | 24 | 256 (short final doc windows right-padded, `-100` in loss) |
+    | Window-start stride | 1 | 256 |
+    | Training order | Shuffled pass through every window per epoch | Random draws with replacement per step |
+    | Loader worker processes | 0 | No `DataLoader` |
 
 ### Exercise 2.2 — window length, stride, and overlap
 
-We worked through this exercise together on October 17, 2026. This is a guided solution using illustrative IDs, not a recorded user run on *The Verdict*. The [author's reference solution](https://github.com/rasbt/LLMs-from-scratch/blob/main/ch02/01_main-chapter-code/exercise-solutions.ipynb) compares these configurations:
+The [author's reference solution](https://github.com/rasbt/LLMs-from-scratch/blob/main/ch02/01_main-chapter-code/exercise-solutions.ipynb) compares two sliding-window configurations on a token stream:
 
 | Setting | First configuration | Second configuration |
 | --- | ---: | ---: |
@@ -648,13 +517,13 @@ We worked through this exercise together on October 17, 2026. This is a guided s
 | `max_length` | 2 | 8 |
 | `stride` | 2 | 2 |
 
-**Window length controls how much we take. Stride controls how far we move the starting position.** To see the difference, use this invented token stream:
+**Window length controls how much we take. Stride controls how far we move the starting position.** To see the difference, trace this illustrative token stream:
 
 ```text
 [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, ...]
 ```
 
-With length 2 and stride 2, the first batch is:
+With length 2 and stride 2, the first batch has shape `[4,2]` with zero overlap (windows start at positions 0, 2, 4, and 6):
 
 ```text
 inputs = [              targets = [
@@ -665,33 +534,9 @@ inputs = [              targets = [
 ]                       ]
 ```
 
-Both tensors have shape `[4,2]`: four examples, two positions each. Input windows start at source positions 0, 2, 4, and 6. They do not overlap.
+**Does stride 2 skip predicting `12` after `11`?** No: stride 2 skips the *window* starting at `[11, 12]`, but the first window `[10, 11] → [11, 12]` still trains `context [10, 11] → target 12`. What changes is the set of starting contexts, not every transition.
 
-#### Are we missing the input window [11, 12]?
-
-Yes. That was the useful question raised during our walkthrough. Stride 2 skips windows that start at odd positions; stride 1 would include `[11,12]` as a separate input window.
-
-However, **skipping that window does not mean skipping the prediction of 12 after 11**. The first example already contains:
-
-```text
-Context [10]     → target 11
-Context [10, 11] → target 12
-```
-
-The separate input window `[11,12]` would supply different contexts: `[11] → 12` and `[11,12] → 13`. It is the window and its contexts that we omit, not every next-token transition involving those IDs.
-
-#### Increase the length to 8, but keep stride 2
-
-The first two input windows are:
-
-```text
-Start position 0 → [10, 11, 12, 13, 14, 15, 16, 17]
-Start position 2 → [12, 13, 14, 15, 16, 17, 18, 19]
-```
-
-We initially considered whether the second input would start with `18`. The correction is **12**: the window became wider, but its starting position still moves only two places. Starting at `18` would require stride 8 for this stream.
-
-The complete first batch is:
+Now increase `max_length` to **8** while keeping **`stride = 2`**. The window widens, but each new start still advances by only 2 positions (`0, 2, 4, 6`), so adjacent rows overlap by **6 tokens** (`8 - 2`):
 
 ```text
 inputs = [
@@ -709,9 +554,7 @@ targets = [
 ]
 ```
 
-Both tensors now have shape `[4,8]`. Adjacent input windows overlap by **six positions**: length 8 minus stride 2. For these full windows, stride equal to length produces no input overlap; stride smaller than length produces overlap. The target shift remains one in both configurations.
-
-The number of examples per batch stays four. Increasing the window length changes the number of positions in each example, not the batch size or embedding width. These examples are shown in source order with shuffling disabled.
+Both tensors now have shape `[4,8]` (target shift stays 1, batch size stays 4). In general, `stride == max_length` gives zero overlap, while `stride < max_length` creates overlapping windows.
 
 ### Choosing a stride: coverage, context, and repeated work
 
@@ -817,30 +660,17 @@ tensor([[ 1.2753, -0.2010, -0.1606],
         [ 0.9178,  1.5810,  1.3010]], grad_fn=<EmbeddingBackward0>)
 ```
 
-The four IDs select rows 2, 3, 5, and 1 in that order: shape `[4]` becomes `[4,3]`. This is row selection, not multiplication of each ID by a vector.
-
-In our earlier illustrative table, the answer for `[5,2]` was:
-
-```text
-[[-0.3,  0.6,  0.2],   # Row 5
- [ 0.4, -0.2,  0.7]]   # Row 2
-```
-
-That is shape `[2,3]`, not one flattened six-number vector. Repeating an ID selects the same row at this stage; position information and contextual transformations come later.
+The four IDs select rows 2, 3, 5, and 1 in that order: shape `[4]` becomes `[4,3]`. This is row selection, not multiplication of each ID by a vector. Repeating an ID selects the exact same row at this stage; position information and contextual mixing come next.
 
 ### Same tokenizer, different model embeddings
 
-**The same tokenizer can be used and token IDs can be the same, but each model has its own learned embedding table.** The tokenizer maps text to IDs; the model maps those IDs to its own learned vectors. Separately trained models can have different values and different vector widths even when their token-to-ID mapping is identical. Models initialized from the same checkpoint may initially share the same values, so different model instances do not necessarily imply different numbers.
-
-Within one model, embedding values also change across training checkpoints. During ordinary inference the stored table stays fixed, while the contextual representations produced by transformer blocks depend on the input.
+**Two models can share the exact same tokenizer and token IDs while each owning its own learned embedding table.** The tokenizer maps text to IDs; each model maps those IDs to its own learned vectors (and can even choose a different vector width). During inference the stored table stays fixed, while the contextual vectors produced by transformer blocks change with the surrounding input.
 
 ### What does greater width buy us?
 
-“More granular” is an understandable intuition, but **more representational capacity** is more precise. Increasing width gives the model more learned coordinates to represent each token and increases the size of many later weight matrices. It does not subdivide tokens into finer pieces, and the coordinates do not have manually assigned meanings. Greater width costs memory and computation and does not guarantee better results.
+Increasing vector width gives the model **more representational capacity** (more learned coordinates per token and wider matrices in later attention and feedforward layers). It does not split tokens into finer pieces, and individual coordinates have no fixed human-readable meaning. Greater width also increases VRAM and compute costs.
 
-Vocabulary size and embedding width are separate choices. The book's GPT-2 tokenizer has 50,257 **token entries**, not 50,257 words; that is a property of this tokenizer, not of BPE universally. The 12,288-coordinate example refers to the largest GPT-3 variant, not every GPT-3 variant.
-
-Our [Character Logs model](https://github.com/kantarcise/learning-llms/blob/main/experiments/character-logs/model.py) uses the same `nn.Embedding` operation with 25 rows and 32 coordinates per row. Its input shape `[B,T]` becomes `[B,T,32]`: `B` is the number of examples in the batch and `T` the number of token positions per example. The table itself remains `[25,32]` regardless of how many IDs we look up.
+Vocabulary size and embedding width remain independent choices: GPT-2 uses 50,257 token entries, while width varies by model size (e.g., 768 in GPT-2 Small, 1,024 in GPT-2 Medium, and 12,288 in GPT-3 175B). Our [Character Logs model](https://github.com/kantarcise/learning-llms/blob/main/experiments/character-logs/model.py) uses `nn.Embedding(25, 32)`: inputs of shape `[B,T]` become `[B,T,32]` while the stored table stays `[25,32]`.
 
 ## 2.8 Encoding word positions
 
@@ -859,7 +689,7 @@ Token vector:   [0.4,-0.2,0.7] [0.1,0.8,-0.5] [0.4,-0.2,0.7]
 
 These are illustrative vectors. The lookup is deterministic for fixed weights; training can change those weights. Repeatable lookup is useful, but it is not itself an encoding of sequence order.
 
-Plain self-attention without positional information or an order-dependent mask does not distinguish sequence order: rearranging the input rows just rearranges its output rows. Causal masking does provide an order-dependent visibility rule—each position sees only itself and earlier positions—but does not directly attach a position vector or distance to each token. This is why “attention has no notion of order” needs that qualification in our decoder-only model.
+Plain self-attention without positional information or an order-dependent mask does not distinguish sequence order: rearranging the input rows simply rearranges its output rows. A causal mask adds an order-dependent visibility rule (each position sees only itself and earlier positions), but does not attach a position vector or distance directly to each token.
 
 ### Add identity and position information
 
@@ -883,9 +713,7 @@ Position 2 vector:     + [-0.2,  0.3,  0.1]
 Starting representation: [ 0.2,  0.1,  0.8]
 ```
 
-All numbers here are illustrative. Width three stays width three. The token identity is the same, but the position contribution gives the model different starting representations. Both tables are learned during training in this architecture. Other architectures can incorporate position differently; this is the learned absolute-position approach used in our small experiment.
-
-We introduced token embeddings first during preparation, then added positional embeddings when inspecting the actual model. The book now makes the motivation explicit before moving further into attention.
+All numbers here are illustrative. Width three stays width three. The token identity is the same, but adding the position vector gives each occurrence of `Fox` a distinct starting representation. Both tables are learned during training in GPT-2 and our experiments; other architectures inject position differently.
 
 ### Absolute versus relative position
 
@@ -952,46 +780,28 @@ input_embeddings[b, t] = token_embeddings[b, t] + position_embeddings[t]
 
 The eight examples share one position table, just as they share one token table. We do not learn a different position table for every batch example. The targets remain integer IDs for the later prediction loss; we do not add them to the input embeddings.
 
-Here the supported context length and actual window length both equal four. They need not always match: our Character Logs model supports 24 positions, while its inspection example uses only eight. In that case, we select the first eight position rows from the larger table.
-
-Our early hand calculation simplified the input stage to focus on attention. Our implemented Character Logs model already performs both lookups and addition before normalization, attention, and the feedforward network. Chapter 2 is now unpacking that preparation explicitly; the book has not yet implemented the transformer blocks.
-
-## Connection to our experiment tooling: checkpoints
-
-The planned [resumable Cosmopedia training work](https://github.com/kantarcise/learning-llms/issues/14) saves and restores model parameters, optimizer state, progress, and randomness/sampling state. It does not require changing layers or the forward computation, so the architecture drawings remain valid. Weight values may change with training while shapes stay the same.
-
-If we later change the number of blocks, vector width, vocabulary, or another architectural choice, we should update the drawings separately. Current inference-only checkpoints cannot restore optimizer state that was never saved.
-
-## Questions to carry into Chapter 3
-
-- How do queries, keys, and values transform these input embeddings?
-- How does causal masking protect every next-token training task?
-- How does attention mix information across positions while preserving vector width?
+Here the supported context length and actual window length both equal four. They need not always match: a model supporting 1,024 positions can process an 8-token prompt by selecting only the first 8 rows of its position table.
 
 ## End of chapter
 
-Chapter 2 reading is complete. We can now trace the preparation pipeline:
+Tracing the full Chapter 2 data-preparation pipeline from raw text to transformer inputs:
 
 ```text
 Raw text
   → tokenizer
   → token IDs
   → sliding input/target windows
-  → batches of IDs
+  → batches of IDs ([B, T])
   → token embedding lookup + position embedding lookup
-  → input embeddings ready for transformer blocks
+  → input embeddings ready for transformer blocks ([B, T, D])
 ```
 
-The core distinctions to keep:
+### Key takeaways
 
-- **Tokens are units of text; IDs identify them; embeddings represent them with learned vectors.** Token IDs are not meaningful magnitudes.
-- A tokenizer can be shared across models, while each model has its own embedding table. **Training changes the embedding values, so the model learns how to represent tokens right from its input layer.**
-- Special tokens can mark boundaries or handle unknown items in a simple tokenizer. Byte-level BPE handles unfamiliar words through smaller units and byte coverage rather than needing an unknown-word token. An end-of-text marker does not by itself block attention across documents.
-- Sliding windows produce one-token-shifted targets. Every input position contributes a next-token prediction during training. Stride controls window starts; overlap trades repeated computation for alternative contexts.
-- **Vocabulary size tells us how many rows. Width tells us how many coordinates per row.** Embedding lookup selects those rows without changing the weights by itself.
-- Repeated token IDs retrieve the same token vector. Learned absolute position vectors distinguish their positions in our implementation. Adding those vectors preserves width; relative-position methods offer other ways to represent order and distance.
-- `[8,4]` input IDs become `[8,4,256]` input embeddings. The next chapter explains how attention processes them.
+- **Tokens are units of text; IDs identify them; embeddings represent them with learned vectors.** Token IDs are lookup addresses, not meaningful magnitudes.
+- A tokenizer can be shared across models, while each model owns and trains its own embedding table.
+- Special tokens mark boundaries (`<|endoftext|>`) or missing words (`<|unk|>`), while byte-level BPE eliminates `<|unk|>` by falling back to subword and byte pieces. An end-of-text marker does not by itself block attention across documents.
+- Sliding windows produce one-token-shifted targets so every input position contributes a next-token training task. Stride controls window starts; `stride == max_length` avoids overlap while `stride < max_length` trades extra compute for alternative boundary contexts.
+- **Vocabulary size sets the rows; vector width sets the coordinates per row.** Adding learned position embeddings distinguishes repeated tokens (`Fox loves Fox`) while preserving width (`[8, 4]` IDs → `[8, 4, 256]` embeddings).
 
-The broader bridge also applies to images and audio: neural networks need numerical representations suited to their architecture. Images and audio may already be numerical arrays; they need not pass through the same tokenizer-and-lookup process as text.
-
-Chapter 3 develops the attention mechanisms that process these input embeddings.
+Next: [Chapter 3 — Coding Attention Mechanisms](03-coding-attention-mechanisms.md).

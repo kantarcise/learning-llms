@@ -22,5 +22,20 @@
 *[BPE]: Byte-Pair Encoding — subword tokenization algorithm that iteratively merges frequent symbol pairs (used by GPT-2 and modern LLMs).
 *[BERT]: Bidirectional Encoder Representations from Transformers: encoder-only Transformer family pretrained with masked language modeling using both left and right context.
 *[GPT]: Generative Pretrained Transformer: decoder-only Transformer family pretrained to predict the next token left-to-right using causal self-attention.
+*[LLM]: Large Language Model: deep neural network (typically a Transformer) trained on large text corpora to process and generate language.
+*[NLP]: Natural Language Processing: computational field focused on analyzing, understanding, and generating human language.
+*[RAG]: Retrieval-Augmented Generation: retrieving relevant external passages and placing them in the prompt so an LLM can ground its answer without weight updates.
+*[CNN]: Convolutional Neural Network: neural architecture using learned spatial filters, widely used for image classification and object detection.
+*[MLP]: Multilayer Perceptron (feedforward network): per-token expand, nonlinear activation (such as GELU), and shrink layers inside each Transformer block.
+*[ViT]: Vision Transformer: Transformer architecture applied to sequences of image patches instead of text tokens.
+*[AdamW]: Adam with decoupled Weight Decay: adaptive optimizer that tracks per-parameter first and second gradient moments alongside separate weight decay.
+*[UTF-8]: Variable-width character encoding (1 to 4 bytes per character) that represents every Unicode code point and is backward-compatible with ASCII.
+*[Unicode]: Universal character standard assigning a unique code point to characters, symbols, and emoji across writing systems.
+*[logits]: Raw, unnormalized next-token scores output by a model before softmax converts them into probabilities.
+*[softmax]: Function that turns raw logits into positive probabilities summing to 1: p_i = exp(z_i) / sum(exp(z)).
+*[backpropagation]: Reverse-mode automatic differentiation algorithm that computes how the loss changes with respect to every trainable parameter (gradients).
+*[cross-entropy]: Next-token loss function equal to -ln(p_correct): penalizes low probability assigned to the true target token.
+*[causal mask]: Upper-triangular -infinity attention mask blocking future positions so token t can attend only to positions 0..t.
+*[autoregressive]: Generating a sequence one token at a time, feeding each newly chosen token back into the context for the next prediction.
 *[MPS]: Metal Performance Shaders — PyTorch's GPU acceleration backend on Apple Silicon Macs.
 *[SSE]: Server-Sent Events — HTTP streaming protocol used by OpenAI-compatible /v1/chat/completions endpoints to stream tokens incrementally.
