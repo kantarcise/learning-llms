@@ -367,6 +367,8 @@ Inspecting raw bytes matters because a single token can hold only part of a mult
 
 ### How BPE works: two separate phases
 
+When people say a BPE tokenizer is "trained," they mean a one-time counting-and-merging pass on text, not neural-network gradient training:
+
 1. **Build the tokenizer (once, before model training):** start from base units (for byte-level BPE, all 256 byte values), count adjacent pairs across a corpus, merge the most frequent pair into a new vocabulary entry, and repeat up to a target vocabulary size (e.g., `50,257` for GPT-2). No gradient descent or backpropagation is involved here.
 2. **Use the tokenizer (fixed during training and inference):** apply those saved merge rules to new text. Encoding never recounts corpus frequencies or modifies the vocabulary.
 
@@ -419,13 +421,13 @@ Two offsets have different jobs:
 
 With 15 source tokens and length 4, starts 0, 4, and 8 have complete input/target pairs. Start 12 would need source position 16 for its final target, which is unavailable. This simple implementation drops incomplete windows; two trailing tokens are unused in the diagram.
 
-### What is GPTDatasetV1 storing?
+### Turning the token stream into a PyTorch Dataset (`GPTDatasetV1`)
 
-The two lists may look surprisingly ordinary. They hold **precomputed examples**. The constructor encodes the text once, then appends an input tensor and its matching target tensor for every valid window. The entries at the same list index belong together.
+Now that we know what a single input/target window looks like, we need a clean way to slice an entire text into windows and feed batches to PyTorch during training. The book wraps that slicing logic in a custom `Dataset` class called `GPTDatasetV1`: its constructor encodes the text once, steps across the token IDs with a chosen `max_length` and `stride`, and stores the resulting input/target window pairs in two parallel lists (`self.input_ids` and `self.target_ids`).
 
 Here is a typed adaptation of the author's class, with clearer validation and explicit integer dtype. It expects `torch`, `tiktoken`, and `Dataset` to be imported as shown:
 
-```python title="GPTDatasetV1 — teaching example"
+```python title="GPTDatasetV1: teaching example"
 import tiktoken
 import torch
 from torch.utils.data import Dataset
@@ -471,20 +473,19 @@ class GPTDatasetV1(Dataset):
 
 Precomputing everything keeps the teaching code easy to inspect, but stores the windows in memory, potentially duplicating overlapping tokens. It is not a claim that this is the best data pipeline for a large corpus. A different implementation could store one token stream and slice on demand.
 
-### `Dataset` versus `DataLoader`
+!!! tip "PyTorch `Dataset` vs. `DataLoader`"
+    PyTorch separates storing examples from batching them:
 
-PyTorch separates storing examples from batching them:
+    | Component | Responsibility | Shape in our diagram |
+    | --- | --- | --- |
+    | `Dataset` | Store or construct examples and return one pair by index | `[4]`, `[4]` |
+    | `DataLoader` | Choose examples and collate them into batches | `[3,4]`, `[3,4]` |
 
-| Component | Responsibility | Shape in our diagram |
-| --- | --- | --- |
-| `Dataset` | Store or construct examples and return one pair by index | `[4]`, `[4]` |
-| `DataLoader` | Choose examples and collate them into batches | `[3,4]`, `[3,4]` |
-
-The default collating behavior stacks corresponding tensors: inputs together, targets together. The loader can also shuffle example order and use worker processes; it never shuffles token order inside an example. (See Appendix A.6 in the book for a deeper PyTorch `DataLoader` reference.)
+    The default collating behavior stacks corresponding tensors: inputs together, targets together. The loader can also shuffle example order and use worker processes; it never shuffles token order inside an example. (See Appendix A.6 in the book for a deeper PyTorch `DataLoader` reference.)
 
 ### What the loader settings control
 
-`max_length` and `stride` configure `GPTDatasetV1`; the remaining four arguments configure PyTorch's `DataLoader`:
+The book's `create_dataloader_v1` helper combines `GPTDatasetV1` and `DataLoader` behind six arguments (`max_length` and `stride` configure the dataset; the remaining four configure PyTorch's `DataLoader`):
 
 | Setting | Meaning | Concrete example |
 | --- | --- | --- |
@@ -507,7 +508,7 @@ Dropping an incomplete batch (`drop_last`) is separate from dropping an incomple
     | Training order | Shuffled pass through every window per epoch | Random draws with replacement per step |
     | Loader worker processes | 0 | No `DataLoader` |
 
-### Exercise 2.2 — window length, stride, and overlap
+### Exercise 2.2: window length, stride, and overlap
 
 The [author's reference solution](https://github.com/rasbt/LLMs-from-scratch/blob/main/ch02/01_main-chapter-code/exercise-solutions.ipynb) compares two sliding-window configurations on a token stream (guided illustrative walkthrough below; no independent run on *The Verdict* recorded):
 
@@ -585,7 +586,8 @@ For a long stream, length 128 with stride 1 creates roughly 128 times as many wi
 
 More repetition can encourage overfitting on limited data, but overlap alone does not determine whether a model overfits. Nonoverlapping windows can also be memorized over repeated epochs. Comparing strides at equal epoch counts changes the number of optimizer updates; a controlled comparison should account for processed tokens or training steps as well as validation quality.
 
-**Interview takeaway:** increasing stride reduces repeated computation and increases distinct-text coverage per training budget; the cost is fewer alternative contexts, especially around window boundaries. Stride equal to window length is a useful efficiency baseline, not a universal optimum.
+!!! tip "Interview takeaway: choosing stride"
+    Increasing stride reduces repeated computation and increases distinct-text coverage per training budget; the cost is fewer alternative contexts, especially around window boundaries. Setting `stride == max_length` is a useful efficiency baseline, not a universal optimum.
 
 ## 2.7 Creating token embeddings
 
@@ -635,7 +637,9 @@ These are seeded execution results, unlike the simpler illustrative values in th
 
     This is a mathematical connection, not an additional step in our model. An embedding lookup obtains the result directly, without constructing the mostly-zero vector or performing unnecessary multiplication. We use the lookup; its stored values remain trainable parameters.
 
-### Selecting one row, then several rows
+### Looking up single tokens and sequences
+
+Calling the embedding layer with one token ID returns a single row; passing a sequence of IDs returns one row per position in order:
 
 ```python
 print(embedding_layer(torch.tensor([3], dtype=torch.long)))
@@ -715,13 +719,12 @@ Starting representation: [ 0.2,  0.1,  0.8]
 
 All numbers here are illustrative. Width three stays width three. The token identity is the same, but adding the position vector gives each occurrence of `Fox` a distinct starting representation. Both tables are learned during training in GPT-2 and our experiments; other architectures inject position differently.
 
-### Absolute versus relative position
+!!! note "Absolute vs. relative position embeddings"
+    Absolute position describes where a token occurs: position 0, 1, 2, and so on. Relative position describes how far one token is from another: one position earlier, two positions later, and so on. Adding a prefix changes absolute positions but preserves distances between the existing tokens.
 
-Absolute position describes where a token occurs: position 0, 1, 2, and so on. Relative position describes how far one token is from another: one position earlier, two positions later, and so on. Adding a prefix changes absolute positions but preserves distances between the existing tokens.
+    Relative-position methods can incorporate distances into attention rather than adding an absolute-position row to each input. They can help transfer relationships across positions, but reliable performance at unseen lengths is not guaranteed. See the [original relative-position attention paper](https://aclanthology.org/N18-2074/).
 
-Relative-position methods can incorporate distances into attention rather than adding an absolute-position row to each input. They can help transfer relationships across positions, but reliable performance at unseen lengths is not guaranteed. See the [original relative-position attention paper](https://aclanthology.org/N18-2074/).
-
-A separate distinction is **learned versus fixed** positional information. The original Transformer's sinusoidal encoding is a fixed absolute encoding; GPT-2 uses learned absolute position embeddings. Keep the book's claim scoped to GPT-2 and our implementation rather than assuming all models named GPT use the same design. See [GPT-2 documentation](https://huggingface.co/docs/transformers/model_doc/gpt2) and the [positional-encoding overview](https://github.com/huggingface/transformers/blob/main/docs/source/en/llm_tutorial_optimization.md).
+    A separate distinction is **learned versus fixed** positional information. The original Transformer's sinusoidal encoding is a fixed absolute encoding; GPT-2 uses learned absolute position embeddings. Keep the book's claim scoped to GPT-2 and our implementation rather than assuming all models named GPT use the same design. See [GPT-2 documentation](https://huggingface.co/docs/transformers/model_doc/gpt2) and the [positional-encoding overview](https://github.com/huggingface/transformers/blob/main/docs/source/en/llm_tutorial_optimization.md).
 
 ### From a batch of IDs to transformer inputs
 
@@ -799,9 +802,15 @@ Raw text
 ### Key takeaways
 
 - **Tokens are units of text; IDs identify them; embeddings represent them with learned vectors.** Token IDs are lookup addresses, not meaningful magnitudes.
-- A tokenizer can be shared across models, while each model owns and trains its own embedding table.
+- A tokenizer can be shared across models, while each model owns and trains its own embedding table. **Training changes the embedding values, so the model learns how to represent tokens right from its input layer.**
 - Special tokens mark boundaries (`<|endoftext|>`) or missing words (`<|unk|>`), while byte-level BPE eliminates `<|unk|>` by falling back to subword and byte pieces. An end-of-text marker does not by itself block attention across documents.
 - Sliding windows produce one-token-shifted targets so every input position contributes a next-token training task. Stride controls window starts; `stride == max_length` avoids overlap while `stride < max_length` trades extra compute for alternative boundary contexts.
 - **Vocabulary size sets the rows; vector width sets the coordinates per row.** Adding learned position embeddings distinguishes repeated tokens (`Fox loves Fox`) while preserving width (`[8, 4]` IDs → `[8, 4, 256]` embeddings).
+
+### Questions to carry into Chapter 3
+
+- How do queries, keys, and values transform these input embeddings?
+- How does causal masking protect every next-token training task?
+- How does attention mix information across positions while preserving vector width?
 
 Next: [Chapter 3 — Coding Attention Mechanisms](03-coding-attention-mechanisms.md).
