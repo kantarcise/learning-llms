@@ -483,9 +483,30 @@ Precomputing everything keeps the teaching code easy to inspect, but stores the 
 
     The default collating behavior stacks corresponding tensors: inputs together, targets together. The loader can also shuffle example order and use worker processes; it never shuffles token order inside an example. (See Appendix A.6 in the book for a deeper PyTorch `DataLoader` reference.)
 
+Wrapping `GPTDatasetV1` in a `DataLoader` makes that split concrete (this `dataloader` is the same one used in section 2.8 below):
+
+```python
+from torch.utils.data import DataLoader
+
+dataset = GPTDatasetV1(raw_text, tokenizer, max_length=4, stride=4)
+dataloader = DataLoader(
+    dataset,
+    batch_size=8,
+    shuffle=False,
+    drop_last=True,
+    num_workers=0,
+)
+
+inputs, targets = next(iter(dataloader))
+print("Inputs shape:", inputs.shape)    # torch.Size([8, 4])
+print("Targets shape:", targets.shape)  # torch.Size([8, 4])
+```
+
+Each call to `dataset[i]` returns a single `[4]` input/target pair; iterating over `dataloader` stacks eight pairs into two `[8, 4]` tensors.
+
 ### What the loader settings control
 
-The book's `create_dataloader_v1` helper combines `GPTDatasetV1` and `DataLoader` behind six arguments (`max_length` and `stride` configure the dataset; the remaining four configure PyTorch's `DataLoader`):
+The book wraps those two lines in a `create_dataloader_v1` helper with six arguments (`max_length` and `stride` configure `GPTDatasetV1`; the remaining four configure PyTorch's `DataLoader`):
 
 | Setting | Meaning | Concrete example |
 | --- | --- | --- |

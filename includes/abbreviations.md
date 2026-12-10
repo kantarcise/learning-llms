@@ -26,7 +26,7 @@
 *[NLP]: Natural Language Processing: computational field focused on analyzing, understanding, and generating human language.
 *[RAG]: Retrieval-Augmented Generation: retrieving relevant external passages and placing them in the prompt so an LLM can ground its answer without weight updates.
 *[CNN]: Convolutional Neural Network: neural architecture using learned spatial filters, widely used for image classification and object detection.
-*[MLP]: Multilayer Perceptron (feedforward network): stacked linear layers with nonlinear activations; in each Transformer block, a per-token expand, GELU, and shrink sublayer.
+*[MLP]: Multilayer Perceptron (feedforward network): stacked linear layers with nonlinear activations; in our GPT-2 block, it expands each token vector, applies GELU, and projects it back to the original width.
 *[ViT]: Vision Transformer: Transformer architecture applied to sequences of image patches instead of text tokens.
 *[AdamW]: Adam with decoupled Weight Decay: adaptive optimizer that tracks per-parameter first and second gradient moments alongside separate weight decay.
 *[UTF-8]: Variable-width character encoding (1 to 4 bytes per character) that represents every Unicode code point and is backward-compatible with ASCII.
