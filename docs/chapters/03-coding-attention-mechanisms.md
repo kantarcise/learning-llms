@@ -1,12 +1,8 @@
 # Chapter 3 — Coding Attention Mechanisms
 
-Status: Chapter 3 reading is complete through Section 3.6.2, Exercises 3.1–3.3, and the chapter summary. The next reading step is Chapter 4: assembling the GPT architecture.
-
 [Chapter 2](02-working-with-text-data.md) prepared the inputs: text became token IDs, training windows, and vectors carrying token and position information. Now we move into the model architecture itself and study **attention**: how a token's representation gathers information from other accessible positions.
 
-These notes follow Sebastian Raschka's [Build a Large Language Model (From Scratch)](https://sebastianraschka.com/llms-from-scratch/). The [author's Chapter 3 code](https://github.com/rasbt/LLMs-from-scratch/tree/main/ch03) accompanies the implementation.
-
-Section names and numbering follow [Manning’s published contents](https://www.manning.com/preview/build-a-large-language-model-from-scratch/chapter-3). Numbered headings are book sections; unnumbered headings contain our companion notes. Unwritten sections are placeholders, not completed reading.
+These notes follow Sebastian Raschka's [Build a Large Language Model (From Scratch)](https://sebastianraschka.com/llms-from-scratch/) and the [author's Chapter 3 code](https://github.com/rasbt/LLMs-from-scratch/tree/main/ch03). Numbered headings match [Manning's published contents](https://www.manning.com/preview/build-a-large-language-model-from-scratch/chapter-3).
 
 ### Where we are in the book's roadmap
 
@@ -21,7 +17,7 @@ We are at **step 2, “Attention mechanism,” within Stage 1** of the author's 
 
 ### Four implementations, one gradual progression
 
-The chapter introduces four variations. We will follow the progression rather than unpacking the most advanced version immediately.
+The chapter builds up to GPT-style attention in **four cumulative attention variations**: (1) simplified self-attention without trainable weights, (2) self-attention with trainable query/key/value weights, (3) causal attention that masks future tokens, and (4) multi-head attention running several attention calculations in parallel. We work through them in order rather than jumping straight to the final version.
 
 <figure markdown="1">
 
@@ -30,9 +26,9 @@ The chapter introduces four variations. We will follow the progression rather th
 <figcaption markdown="span">Original companion figure explaining the same progression as Figure 3.2 in Sebastian Raschka's book, using our own layout and wording. These are cumulative teaching steps, not mutually exclusive categories: the final GPT-style multi-head attention also has trainable weights and a causal mask.</figcaption>
 </figure>
 
-A **head** is one attention calculation; multiple heads perform several such calculations in parallel and combine their outputs. Heads are not successive transformer blocks. That is enough terminology for the introduction—we will work through the details in section 3.6.
+A **head** is one attention calculation; multiple heads perform several such calculations in parallel and combine their outputs. Heads are parallel lanes inside a single layer, not successive transformer blocks. That is enough terminology for the introduction: we will work through the details in section 3.6.
 
-Our preparation already touched queries, keys, values, and causal masking. The book now gives us an ordered path to implement them. Sections 3.1 and 3.2 first motivate attention before the simplified calculation in 3.3.
+Sections 3.1 and 3.2 first motivate why attention was invented before we code the simplified calculation in section 3.3.
 
 ## 3.1 The problem with modeling long sequences
 
@@ -59,17 +55,16 @@ The final German word, `gelesen`, contributes `read`, which appears before `the 
 
 Having access to a later word in the **source sentence** is not the same as peeking at a future **target answer**. A translation encoder can read the complete source before decoding begins, while the decoder generates the target from its available prefix. This connects to the [encoder–decoder distinction in Chapter 1](01-understanding-large-language-models.md#the-original-translation-model-two-streams).
 
-### The basic recurrent encoder–decoder
+!!! note "Background: how a pre-Transformer RNN encoder–decoder worked"
+    Before Transformers, recurrent neural networks (RNNs) were the standard architecture for neural translation. An **encoder** processes the source sequence and a **decoder** generates the target sequence (these are model roles, not the tokenizer's `encode` and `decode` methods).
 
-Before Transformers, recurrent neural networks (RNNs) were used for neural translation. In the basic design discussed here, an **encoder** processes the source sequence and a **decoder** generates the target sequence. These are roles in the model, not the tokenizer's `encode` and `decode` methods.
+    The encoder reads one token vector at a time and updates a **hidden state** (an activation vector carrying information from the sequence so far, reusing the same learned weights at every step):
 
-The encoder reads one token representation at a time and updates its **hidden state**: a vector of computed values carrying information from the sequence processed so far. The state is an activation, not a new set of learned weights. The same recurrent computation and learned weights are reused at each step.
+    ```text
+    Current token vector + previous encoder state → updated encoder state
+    ```
 
-```text
-Current token vector + previous encoder state → updated encoder state
-```
-
-After the final source token, the last encoder state supplies the source summary used to initialize the decoder in this schematic. The decoder then updates its own state and predicts target tokens one at a time, using the previous target token as input (a start marker is used first).
+    After the final source token, the last encoder state acts as the source summary that initializes the decoder. The decoder then updates its own state and generates target tokens one at a time, feeding each previous target token back in (starting from a start marker).
 
 <figure markdown="1">
 
@@ -80,15 +75,15 @@ After the final source token, the last encoder state supplies the source summary
 
 ### Why a fixed-size summary becomes a bottleneck
 
-My initial interpretation was that we are trying to keep the whole context in a very small thing. More precisely, **the state has a fixed width while the input can keep getting longer**. It might contain hundreds or thousands of numbers; the issue is that more source information must be carried through the same-sized representation.
+It is tempting to think of the RNN bottleneck as "keeping the whole context in a tiny vector." More precisely, **the hidden state has a fixed width while the input can keep getting longer**. Even if that vector holds hundreds or thousands of numbers, every extra source token must still be compressed through the same fixed-size representation.
 
-For illustration, a 256-coordinate encoder state still has 256 coordinates after reading either 5 or 100 tokens. Each update must preserve information that will be useful later. Earlier details can become difficult to retain and recover, particularly when the translation depends on distant parts of a long sentence. This is a learned compression bottleneck, not a literal rule that each coordinate stores one word or that a particular length always fails.
+For illustration, a 256-coordinate encoder state still has 256 coordinates after reading either 5 or 100 tokens. Earlier details become harder to retain and recover when translation depends on distant parts of a long sentence. This is a learned compression bottleneck, not a literal rule that each coordinate stores one word or that a specific length always fails.
 
-In this **basic model without attention**, the decoder has no direct route back to individual earlier encoder states. It does not repeatedly read an unchanging decoder state: its own state evolves as it generates. But the source information available through that state must have survived the encoder's final summary and subsequent decoder updates.
+In this **basic RNN without attention**, the decoder has no direct route back to individual earlier encoder states. Its own state evolves as it generates, but every piece of source information it uses had to survive the encoder's single final summary.
 
-This limitation is not true of every RNN. Attention was introduced into recurrent encoder–decoder systems before the Transformer: the [Bahdanau, Cho, and Bengio paper](https://arxiv.org/abs/1409.0473) motivates attention as a way to consult relevant source representations instead of relying exclusively on one fixed-length source summary.
+This limitation is not true of every RNN. Attention was actually introduced inside recurrent encoder–decoder systems three years *before* the Transformer: the [Bahdanau, Cho, and Bengio paper (2014)](https://arxiv.org/abs/1409.0473) added attention so a recurrent decoder could consult earlier encoder states directly instead of relying on one fixed-length summary.
 
-That gives us the question for attention: **when producing a particular output token, could the decoder consult the source positions it needs?** Section 3.2 develops that idea. We do not need to implement an RNN first to follow the motivation.
+That gives us the driving question for attention: **when producing a particular output token, could the decoder consult the exact source positions it needs?** Section 3.2 develops that idea.
 
 ## 3.2 Capturing data dependencies with attention mechanisms
 
@@ -225,9 +220,12 @@ Keep these symbols separate:
 | --- | --- | --- |
 | `T` | Number of token positions in this sequence | 4 positions |
 | `d` | Number of coordinates in each input vector | 3 numbers per vector |
-| x<sup>(2)</sup> | Input vector at the second position; the number is a position, not an exponent | `[0, 2, 1]` |
-| z<sup>(2)</sup> | Context vector computed for the second position | Also 3 numbers here |
-| α<sub>23</sub> | Mixing weight for input position 3 when computing the output for position 2 | One scalar, not a vector |
+| x<sup>(2)</sup> | Input vector at position 2 (position label, not an exponent) | `[0, 2, 1]` |
+| z<sup>(2)</sup> | Context vector computed for position 2 | Also 3 numbers here |
+| ω<sub>23</sub> | Raw attention score comparing query position 2 with position 3 (`x^(2) · x^(3)`) | `2` (one scalar) |
+| α<sub>23</sub> | Normalized mixing weight: how much position 3 contributes to position 2 | One scalar between 0 and 1 |
+
+The first subscript always identifies the **query position**; the second identifies the **contributing position**.
 
 The book uses six word-labeled positions for “Your journey starts with one step.” Its input tensor therefore has six rows, each containing three numbers. In general, **the input shape is `[T, d]`: positions × coordinates per vector**. This is one sequence, with no batch axis in this example. Word labels help us read the example; a real tokenizer may split words into multiple tokens.
 
@@ -255,7 +253,7 @@ inputs = torch.tensor([
 
 We focus on z<sup>(2)</sup> first, but the eventual goal is **one context vector per input position**. There is no concatenation here: multiplying each three-coordinate vector by a scalar and summing the results still produces three coordinates. Four input positions will ultimately produce four context vectors.
 
-**First calculate scores, not mixing amounts.** Use the second input vector as the query—the position for which we want context—and take its dot product with each input vector. In this simplified version, “query” describes the role of an input vector; we have not introduced a learned query projection yet.
+**First calculate scores, not mixing amounts.** Use the second input vector as the query (the position for which we want context) and take its dot product with each input vector. In this simplified version, “query” describes the role of an input vector; we have not introduced a learned query projection yet.
 
 ```python
 # Python index 1 selects position 2: [0, 2, 1], shape [3].
@@ -281,14 +279,6 @@ For example, the score comparing position 2 with position 3 is `0×1 + 2×1 + 1�
     This section has no learned query/key/value matrices. It still computes attention scores and, subsequently, mixing weights from the inputs. Those mixing weights are computed activations, not stored parameters adjusted directly by the optimizer. In a full model, the input embeddings can themselves be learned even when a particular attention operation has no trainable projections.
 
 The book's figures shorten the displayed decimal values to save space. Two rows can therefore look identical in a drawing while differing in the actual tensor. Use the full values from the code for calculations; do not expect dot products of truncated display values to reproduce the original scores exactly.
-
-#### Reading the book's notation
-
-The raised parenthesized number is a **position label, not a power**: x<sup>(2)</sup> means the input vector at position 2. More generally, x<sup>(T)</sup> is the last input vector when the sequence has T positions. The corresponding context vector is z<sup>(2)</sup>.
-
-- **ω (omega)** denotes an attention score: ω<sub>23</sub> = x<sup>(2)</sup> · x<sup>(3)</sup>.
-- **α (alpha)** denotes a normalized attention weight: α<sub>23</sub> is how much position 3 contributes to the context vector for position 2.
-- The first subscript identifies the query position; the second identifies the contributing position. These figures use omega and alpha, not theta.
 
 !!! note "Understanding dot products"
 
@@ -371,7 +361,9 @@ The loop makes each comparison visible. `book_inputs @ book_query` computes the 
 
 #### Use softmax for attention weights
 
-Instead of dividing the raw scores by their sum, softmax first exponentiates each score and divides by the sum of those exponentials. For finite scores, the resulting weights are nonnegative and sum to one, even when some scores are negative. This is a smooth, differentiable transformation; changing one score also affects the other weights through the shared denominator. It does not guarantee that gradients will always be large or that training will always be stable.
+We use **softmax** instead of raw sum division for three reasons: exponentiation turns any real score (positive, zero, or negative) into a strictly positive number so scores never cancel to a zero denominator, it amplifies the highest scores relative to lower ones, and it stays smooth and differentiable for backpropagation.
+
+Specifically, softmax exponentiates each score and divides by the sum of those exponentials, giving nonnegative weights that sum to one. Changing one score also shifts the other weights through the shared denominator. (Softmax does not by itself guarantee large gradients or stable training.)
 
 Continuing with `book_scores` from the six-token example, the [official notebook](https://github.com/rasbt/LLMs-from-scratch/blob/main/ch03/01_main-chapter-code/ch03.ipynb) first demonstrates a naive implementation. Here it has a type hint and a shape explanation:
 
@@ -439,18 +431,18 @@ We have calculated the context vector for **one position**. Section **3.3.2** ex
 
 ### 3.3.2 Computing attention weights for all input tokens
 
-**The calculation has not changed; the query position now changes.** In 3.3.1, we used “journey” at position 2 as the query and calculated one set of mixing weights and one context vector. Now each of the six positions takes a turn as the query. Every query still consults all six original input vectors, including itself.
+In 3.3.1, we computed **one** context vector by fixing a single token (“journey” at position 2) as the query. Now we extend the exact same calculation from **one query to all six queries at once**: every token takes a turn as the query against the same original `[6, 3]` input matrix, producing a `[6, 6]` attention-weight matrix and six context vectors (`[6, 3]`) in one pass.
 
-We do not feed the first context vector into the calculation of the second. All output rows are computed from the **same input matrix**. This is why we can calculate them together.
+We do not feed the first context vector into the calculation of the second: all six output rows read from the same input matrix, which is why we can compute them in parallel.
 
 #### Read the rows and columns before the code
 
-For our six-position example, both the score matrix and weight matrix have shape `[6, 6]`:
+Before writing the code, look at the `[6, 6]` attention-weight table we are about to compute: each **row** is one query token's mixture over all six positions, and the highlighted second row is the exact “journey” result from 3.3.1:
 
 - **Row i:** the query position whose context we want to compute.
 - **Column j:** the input position being compared or contributing information.
-- **ω<sub>ij</sub>:** the dot-product score for that pair.
-- **α<sub>ij</sub>:** the mixing amount for input j when constructing context vector z<sup>(i)</sup>.
+- **ω<sub>ij</sub>:** the raw dot-product score for that pair.
+- **α<sub>ij</sub>:** the normalized mixing weight for input j when constructing context vector z<sup>(i)</sup>.
 
 For example, α<sub>23</sub> sits in the second row and third column: how much “starts” contributes to the context vector for “journey.” In Python, that cell is `all_weights[1, 2]`, because indexing starts at zero.
 
@@ -465,7 +457,7 @@ For example, α<sub>23</sub> sits in the second row and third column: how much �
 
 #### Step 1: compute all pairwise scores
 
-The following code adapts the [official Chapter 3 notebook, section 3.3.2](https://github.com/rasbt/LLMs-from-scratch/blob/main/ch03/01_main-chapter-code/ch03.ipynb). Continue with `book_inputs` from the six-token example above: shape `[6, 3]`, meaning six positions and three coordinates per vector. These are already floating-point vectors, not token IDs.
+First, compute the dot product between **every** query position and **every** input position to fill a `[6, 6]` score matrix (continuing with `book_inputs` of shape `[6, 3]` from 3.3.1; adapted from the [official Chapter 3 notebook](https://github.com/rasbt/LLMs-from-scratch/blob/main/ch03/01_main-chapter-code/ch03.ipynb)):
 
 ```python
 # T is the number of token positions in this one sequence, here 6.
@@ -502,9 +494,7 @@ all_scores = book_inputs @ book_inputs.T
 print(torch.allclose(all_scores, all_scores_loop))  # True
 ```
 
-Why transpose? Each input vector starts as a **row**. Matrix multiplication computes the dot product of a row on the left with a column on the right. `.T` places each input vector in a column, so output cell `[i, j]` is exactly the dot product of input rows i and j. For these two-dimensional inputs, `.T` swaps the two axes; it does not change the coordinate values or introduce any learned weights. `@` means matrix multiplication, whereas `*` would mean element-wise multiplication.
-
-This is the bridge to [NumPy and PyTorch](https://github.com/kantarcise/numpyandpytorch): the mathematical operation is explicit, and the framework executes it using optimized numerical routines instead of making Python dispatch every individual dot product. The work still exists—here, 36 comparisons—but it can be organized efficiently and run in parallel where the hardware supports it. It is not a different attention algorithm, and a tiny example is not a meaningful performance benchmark.
+Why `.T`? Each input vector starts as a **row** in `[6, 3]`. Transposing places those vectors into **columns** (`[3, 6]`), so `book_inputs @ book_inputs.T` computes every row-by-row dot product in one vectorized call (`[6, 3] @ [3, 6] → [6, 6]`, where `@` is matrix multiplication, not element-wise `*`). It does the exact same 36 comparisons as the nested loops, just dispatched to PyTorch's fast underlying matrix routines instead of a Python loop (the core vectorization idea from [NumPy and PyTorch](https://github.com/kantarcise/numpyandpytorch)).
 
 #### Step 2: normalize each query's row independently
 
@@ -550,7 +540,7 @@ This multiplication does the weighted sum for every row. For example, the second
 
 z<sup>(2)</sup> = α<sub>21</sub>x<sup>(1)</sup> + α<sub>22</sub>x<sup>(2)</sup> + … + α<sub>26</sub>x<sup>(6)</sup>.
 
-For a particular output coordinate, matrix multiplication multiplies the six weights in that query's row by that coordinate from each of the six input vectors, then adds the products. It repeats this for all three coordinates and all six queries. **Each output row is a vector with three coordinates—not a location in physical three-dimensional space and not a vocabulary prediction.**
+For a particular output coordinate, matrix multiplication multiplies the six weights in that query's row by that coordinate from each of the six input vectors, then adds the products. It repeats this for all three coordinates and all six queries. **Each output row is a vector with three coordinates (not a location in physical 3D space and not a vocabulary prediction).**
 
 <figure markdown="1">
 

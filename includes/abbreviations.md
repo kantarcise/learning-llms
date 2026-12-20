@@ -26,6 +26,8 @@
 *[NLP]: Natural Language Processing: computational field focused on analyzing, understanding, and generating human language.
 *[RAG]: Retrieval-Augmented Generation: retrieving relevant external passages and placing them in the prompt so an LLM can ground its answer without weight updates.
 *[CNN]: Convolutional Neural Network: neural architecture using learned spatial filters, widely used for image classification and object detection.
+*[RNN]: Recurrent Neural Network: sequence architecture that processes tokens one step at a time, updating a fixed-width hidden state carried from earlier steps.
+*[LSTM]: Long Short-Term Memory: gated RNN variant that adds a dedicated cell state to retain longer-range sequence information more reliably.
 *[MLP]: Multilayer Perceptron (feedforward network): stacked linear layers with nonlinear activations; in our GPT-2 block, it expands each token vector, applies GELU, and projects it back to the original width.
 *[ViT]: Vision Transformer: Transformer architecture applied to sequences of image patches instead of text tokens.
 *[AdamW]: Adam with decoupled Weight Decay: adaptive optimizer that tracks per-parameter first and second gradient moments alongside separate weight decay.
