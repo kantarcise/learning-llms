@@ -361,7 +361,7 @@ The loop makes each comparison visible. `book_inputs @ book_query` computes the 
 
 #### Use softmax for attention weights
 
-We use **softmax** instead of raw sum division for three reasons: exponentiation turns any real score (positive, zero, or negative) into a strictly positive number so scores never cancel to a zero denominator, it amplifies the highest scores relative to lower ones, and it stays smooth and differentiable for backpropagation.
+We use **softmax** instead of raw sum division because exponentiation turns any real score (positive, zero, or negative) into a strictly positive number, so scores never cancel to a zero denominator. Higher scores receive more weight, and how strongly one position stands out depends on how far its score sits above the others. Because the operation is smooth and differentiable, we can backpropagate through it.
 
 Specifically, softmax exponentiates each score and divides by the sum of those exponentials, giving nonnegative weights that sum to one. Changing one score also shifts the other weights through the shared denominator. (Softmax does not by itself guarantee large gradients or stable training.)
 
